@@ -6,8 +6,8 @@
 
 ## Current Phase
 
-**Active phase:** Phase 4 — Clip Extraction & Tagging
-**Status:** Automated tests passing / awaiting human confirmation
+**Active phase:** Phase 5 — Assessment Generation + Approve/Edit UI
+**Status:** In progress
 **Last updated:** 2026-07-12
 
 ---
@@ -20,8 +20,8 @@
 | 1 — Video ingestion & transcription | Complete | Yes | Yes | User confirmed Phase 1 human checklist passed on 2026-07-11. |
 | 2 — Segmentation + editable outline | Complete | Yes | Yes | User confirmed Phase 2 human checklist; coverage-gap UX blocker fixed before completion. |
 | 3 — Concept graph + graph editor | Complete | Yes | Yes | User confirmed Phase 3 human checklist passed on 2026-07-12; graph structure held up reasonably well, edit interactions were usable, and full graph view stayed usable in current test scale. |
-| 4 — Clip extraction & tagging | Automated tests passing / awaiting human confirmation | Yes | — | Scoped in-app clip preview player addendum implemented; awaiting user human checklist confirmation. |
-| 5 — Assessment generation + approval UI | Not started | — | — | |
+| 4 — Clip extraction & tagging | Complete | Yes | Yes | User confirmed Phase 4 human checklist passed on 2026-07-12; preview player worked for spot checks, sampled clips met the no-mid-sentence quality bar, and flag/re-cut flow worked as expected. |
+| 5 — Assessment generation + approval UI | In progress | No | — | Building reviewed-input assessment generation, question HITL review, remediation map validation, regenerate flow, and unapproved-question learner gate. |
 | 6 — Adaptive learning path engine | Not started | — | — | |
 | 7 — Learner experience (player) | Not started | — | — | |
 | 8 — Instructor dashboard | Not started | — | — | |
@@ -70,6 +70,7 @@ Status values to use: `Not started`, `In progress`, `Automated tests passing / a
 - 2026-07-12: Phase 4 human testing found clip generation returned 400 for an accepted topic with no reviewed concept tags. Backend behavior is correct because clips must be concept-tagged from the reviewed graph; fixed the UI to block/explain this prerequisite per topic and show reviewed linked concept counts.
 - 2026-07-12: Phase 4 human testing found generated clip proposals can become overlapping after sentence/word boundary snapping, producing `Generated clips overlap too much`. Fixed by normalizing adjacent snapped boundaries to the previous clean end boundary and adding regression coverage.
 - 2026-07-12: Phase 4 spot-check quality note: boundary quality is now guarded by word-timestamp snapping and overlap normalization, but human review still needs to confirm the >95% no mid-sentence/mid-thought target on real videos. The inline preview addendum is being added specifically to make that quality check practical.
+- 2026-07-12: Phase 4 human test confirmed sampled generated clips held up against the >95% no-mid-sentence/no-mid-thought cut quality bar using the inline preview player. No specific bad cuts were reported during sign-off; continue logging concrete boundary misses as more real videos are tested.
 
 ---
 
