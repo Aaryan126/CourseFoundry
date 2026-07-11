@@ -7,7 +7,7 @@
 ## Current Phase
 
 **Active phase:** Phase 2 — Topic Segmentation + Editable Outline
-**Status:** Automated tests passing / awaiting human confirmation
+**Status:** Complete
 **Last updated:** 2026-07-11
 
 ---
@@ -18,7 +18,7 @@
 |---|---|---|---|---|
 | 0 — Scaffolding & architecture decisions | Complete | Yes | Yes | User confirmed Phase 0 human checklist passed on 2026-07-11. |
 | 1 — Video ingestion & transcription | Complete | Yes | Yes | User confirmed Phase 1 human checklist passed on 2026-07-11. |
-| 2 — Segmentation + editable outline | Automated tests passing / awaiting human confirmation | Yes | — | Human testing found a Postgres `Decimal` parsing failure during segmentation; fixed with regression coverage and awaiting human checklist retry. |
+| 2 — Segmentation + editable outline | Complete | Yes | Yes | User confirmed Phase 2 human checklist; coverage-gap UX blocker fixed before completion. |
 | 3 — Concept graph + graph editor | Not started | — | — | |
 | 4 — Clip extraction & tagging | Not started | — | — | |
 | 5 — Assessment generation + approval UI | Not started | — | — | |
@@ -61,6 +61,7 @@ Status values to use: `Not started`, `In progress`, `Automated tests passing / a
 - 2026-07-11: ASR occasionally produces intro/noise artifacts in transcript output, observed as repeated "GERRARD STREET" text at the start of a real lecture transcript. Tolerated for now; revisit if it affects segmentation quality in Phase 2 or becomes frequent across more source videos.
 - 2026-07-11: Human Phase 2 testing found a segmentation endpoint 500 because Postgres `numeric` topic time columns are returned as Python `Decimal` values and the row parser rejected them. Fixed the parser to accept `Decimal` and added regression coverage; keep watching this path during the next human checklist retry.
 - 2026-07-11: Phase 2 human retry showed edit controls persist as designed, including accepted, edited, split, and dismissed states. Dismiss intentionally removes a topic from the active outline while preserving its database row; watch in later phases that downstream processing clearly excludes dismissed topics and does not treat active outline gaps as accidental data loss.
+- 2026-07-11: User identified silent dismiss-created active outline gaps as a Phase 2 UX blocker. Fixed by adding visible active-outline coverage warnings and regression coverage before marking Phase 2 Complete.
 
 ---
 
@@ -111,6 +112,7 @@ Status values to use: `Not started`, `In progress`, `Automated tests passing / a
 - Health endpoint exists at `GET /api/health`, returning the shared health response schema.
 - Homepage now provides a Phase 1 instructor ingestion UI: file upload, direct/YouTube URL submission, job refresh, status display, and transcript display after completion.
 - Homepage now includes the Phase 2 editable topic outline UI once a transcript is available: generate outline, refresh topics, inline title/summary/time edits, Accept AI suggestion, Edit manually, Dismiss, Split, Merge next, boundary slider re-timing, and manual topic add form.
+- Phase 2 outline UI includes a coverage-gap warning that detects source video ranges not covered by active topics, including gaps created by dismissing a topic. The warning reports the unassigned duration and exact time range so the instructor can consciously resolve or accept the gap.
 
 ### Data model
 - Initial SQL migration exists at `/pipeline/migrations/001_initial_schema.sql`.
@@ -133,6 +135,17 @@ Status values to use: `Not started`, `In progress`, `Automated tests passing / a
 - Added regression coverage for ASR transcript timestamp offset/merge behavior used by chunked transcription.
 - Phase 2 tests added for topic range validation, repeated-intro ASR artifact filtering, fixture segmentation target duration, merge/split instructor revisions, topic edit traceability, and topic review API accept/edit/dismiss flow.
 - Added regression coverage for Postgres `numeric`/Python `Decimal` topic timestamp parsing after human testing found a segmentation response crash.
+- Added frontend regression coverage for detecting the unassigned time range left when a topic is dismissed from the active outline.
+- Verification passed after coverage-gap warning fix on 2026-07-11:
+  - `npm run lint`
+  - `npm run typecheck`
+  - `npm run test`
+  - `UV_CACHE_DIR=.uv-cache uv run ruff check .`
+  - `UV_CACHE_DIR=.uv-cache uv run mypy app`
+  - `UV_CACHE_DIR=.uv-cache uv run pytest`
+  - `docker compose up --build -d`
+  - `docker compose ps` showed Postgres, pipeline, and web healthy.
+  - `npm run test:health` returned `web: ok` and `pipeline: ok`.
 - Manual retry evidence on 2026-07-11: real lecture segmentation returned 7 active topics after instructor actions, with persisted states `proposed`, `accepted`, `edited`, and `dismissed`; dismissed source topics remained in the database for traceability.
 - Verification passed on 2026-07-11:
   - `npm run lint`
@@ -169,6 +182,6 @@ Status values to use: `Not started`, `In progress`, `Automated tests passing / a
 
 ## Immediate Next Steps
 
-1. Await explicit user confirmation that the Phase 2 human checklist passes after the successful retry.
-2. If user confirms the human checklist passes, mark Phase 2 Complete.
-3. After Phase 2 completion, move to Phase 3 concept graph + graph editor.
+1. Begin Phase 3 — Concept & Prerequisite Graph + Graph Editor.
+2. Before Phase 3 implementation, present the graph-building/editor plan and open questions.
+3. After plan approval, implement graph-building agent, graph review endpoints, visual editor, DAG validation, and tests.
