@@ -8,6 +8,7 @@ def test_initial_migration_contains_prd_phase_zero_entities() -> None:
         "users",
         "courses",
         "videos",
+        "ingestion_jobs",
         "topics",
         "concepts",
         "concept_edges",
@@ -20,7 +21,12 @@ def test_initial_migration_contains_prd_phase_zero_entities() -> None:
         "dashboard_signals",
         "routing_policies",
     ]:
-        assert f"create table {table_name}" in migration
+        assert (
+            f"create table {table_name}" in migration
+            or f"create table {table_name}" in Path("migrations/002_ingestion_jobs.sql").read_text(
+                encoding="utf-8"
+            )
+        )
 
     assert "concept_edges_no_self_loop" in migration
     assert "ai_proposal jsonb" in migration
