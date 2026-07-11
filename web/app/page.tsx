@@ -16,6 +16,7 @@ import {
   graphNodeModels,
 } from "./graphModel";
 import { detectCoverageGaps } from "./topicCoverage";
+import { graphGenerationBlockedReason, reviewedTopicCount } from "./topicReview";
 
 type Job = {
   id: string;
@@ -93,6 +94,8 @@ export default function HomePage() {
     transcript && topics.length > 0
       ? detectCoverageGaps(topics, sourceStartSeconds, sourceEndSeconds)
       : [];
+  const graphBlockReason = graphGenerationBlockedReason(topics);
+  const reviewedTopics = reviewedTopicCount(topics);
   const flowNodes: FlowNode[] = graph
     ? graphNodeModels(graph.concepts).map((node) => ({
         id: node.id,
@@ -803,11 +806,24 @@ export default function HomePage() {
               <button type="button" onClick={() => loadGraph(job.course_id!)}>
                 Refresh
               </button>
-              <button type="button" onClick={generateGraph}>
+              <button disabled={graphBlockReason !== null} type="button" onClick={generateGraph}>
                 Generate Graph
               </button>
             </div>
           </div>
+
+          {graphBlockReason ? (
+            <div className="coverageWarning" role="alert">
+              <strong>Graph generation blocked</strong>
+              <p>{graphBlockReason}</p>
+              {topics.length > 0 ? (
+                <p>
+                  Reviewed topics: {reviewedTopics} of {topics.length}. Use Accept AI
+                  suggestion or Edit manually in the topic outline first.
+                </p>
+              ) : null}
+            </div>
+          ) : null}
 
           {graph?.warnings.length ? (
             <div className="coverageWarning" role="alert">
