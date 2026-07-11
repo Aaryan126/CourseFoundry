@@ -7,7 +7,7 @@
 ## Current Phase
 
 **Active phase:** Phase 4 — Clip Extraction & Tagging
-**Status:** In progress
+**Status:** Automated tests passing / awaiting human confirmation
 **Last updated:** 2026-07-12
 
 ---
@@ -20,7 +20,7 @@
 | 1 — Video ingestion & transcription | Complete | Yes | Yes | User confirmed Phase 1 human checklist passed on 2026-07-11. |
 | 2 — Segmentation + editable outline | Complete | Yes | Yes | User confirmed Phase 2 human checklist; coverage-gap UX blocker fixed before completion. |
 | 3 — Concept graph + graph editor | Complete | Yes | Yes | User confirmed Phase 3 human checklist passed on 2026-07-12; graph structure held up reasonably well, edit interactions were usable, and full graph view stayed usable in current test scale. |
-| 4 — Clip extraction & tagging | In progress | No | — | Phase started after Phase 3 completion; implementing clean-boundary clip extraction, concept tagging, spot-check flagging, and re-cut flow. |
+| 4 — Clip extraction & tagging | Automated tests passing / awaiting human confirmation | Yes | — | Clean-boundary clip extraction, graph concept tagging, lightweight flagging, and re-cut flow implemented; awaiting user human checklist confirmation. |
 | 5 — Assessment generation + approval UI | Not started | — | — | |
 | 6 — Adaptive learning path engine | Not started | — | — | |
 | 7 — Learner experience (player) | Not started | — | — | |
@@ -120,6 +120,12 @@ Status values to use: `Not started`, `In progress`, `Automated tests passing / a
   - Dismissing a concept keeps it visible and auto-dismisses incident edges so orphaning is explicit.
   - Merging duplicate concepts marks the source concept dismissed, records `merged_into_concept_id`, and relinks/dismisses affected edges as needed.
   - Graph responses include warning strings for isolated active concepts, cycles, and dismissed edges retained for traceability.
+- Phase 4 clip extraction backend is in progress:
+  - `ClipExtractionAgent` abstraction exists with OpenAI GPT-5.4 and deterministic local providers.
+  - Clip boundary snapping uses word-level transcript timestamps and sentence-ending heuristics before persistence.
+  - Clip service validates no mid-word boundaries, required concept tags, topic-contained ranges, and excessive gaps/overlaps.
+  - Clip API endpoints exist for generating clips for a reviewed topic, listing video clips, flagging a clip with instructor notes, and re-cutting a flagged clip with notes.
+  - Clip persistence stores source-video time references in `clips`, concept tags in `clip_concepts`, and flag/re-cut traceability via clip status and supersession fields.
 
 ### Frontend
 - Minimal Next.js app exists in `/web`.
@@ -138,6 +144,11 @@ Status values to use: `Not started`, `In progress`, `Automated tests passing / a
 - Phase 3 graph editor UI can now load/generate a graph, visually inspect prerequisite edges, review concepts and edges, merge duplicate concepts, create new edges, and see backend graph warnings.
 - Phase 3 graph editor UI now visibly blocks graph generation until at least one topic is accepted or edited, with a reviewed-topic count and instructions to use Accept AI suggestion or Edit manually in the topic outline first.
 - Reviewed topics, concepts, and edges remain visible for traceability after Accept/Edit/Dismiss, but their accept buttons now change to disabled completed states (`Accepted`, `Edited`, or `Dismissed`) so instructors can see that the action persisted.
+- Phase 4 clip spot-check UI is in progress on the homepage:
+  - Reviewed topics show a generate-clips action.
+  - Generated clips list time range, type, difficulty, concept-tag count, status, rationale, flag note, and re-cut provenance.
+  - Instructors can flag a clip with notes and re-cut a clip with instructor notes.
+  - Superseded clips remain visible for traceability but cannot be flagged or re-cut again.
 
 ### Data model
 - Initial SQL migration exists at `/pipeline/migrations/001_initial_schema.sql`.
@@ -148,10 +159,12 @@ Status values to use: `Not started`, `In progress`, `Automated tests passing / a
 - Phase 1 transcription state is tracked in `ingestion_jobs`; completed transcripts are persisted on `videos.transcript`.
 - Phase 2 topic review state is tracked on `topics.review_status` (`proposed`, `accepted`, `edited`, `dismissed`) plus `dismissed_at` and `updated_at`, while preserving `ai_proposal` separately from `instructor_revision`.
 - Phase 3 graph review migration adds `review_status`, `dismissed_at`, and `updated_at` to `concepts` and `concept_edges`, plus `merged_into_concept_id` on `concepts`.
+- Phase 4 clip review migration adds lightweight spot-check metadata to `clips`: `status` (`active`, `flagged`, `superseded`), `flagged_at`, `flag_note`, `superseded_by_clip_id`, `source_clip_id`, and `updated_at`.
 
 ### AI agents implemented
 - Segmentation agent exists. Production provider is OpenAI GPT-5.4 through a provider abstraction; deterministic local heuristic provider exists for tests/local development. Remaining target agents (per `plan.md`): clip extraction, concept-graph building, assessment generation, dashboard signal diagnosis. All LLM-powered agents should use OpenAI GPT-5.4 unless a later recorded architecture decision changes this.
 - Concept graph agent backend exists. Production provider is OpenAI GPT-5.4 through a provider abstraction; deterministic local heuristic provider exists for tests/local development.
+- Clip extraction agent backend exists. Production provider is OpenAI GPT-5.4 through a provider abstraction; deterministic local provider exists for tests/local development.
 
 ### Test coverage
 - Shared package has a schema unit test.
@@ -167,6 +180,18 @@ Status values to use: `Not started`, `In progress`, `Automated tests passing / a
 - Phase 3 frontend tests added for graph model transformation, including dismissed concepts/edges remaining visible but muted.
 - Added frontend regression coverage for graph generation prerequisite messaging when all topics remain proposed.
 - Added frontend regression coverage for reviewed-state accept button labels and disabled behavior across proposed/accepted/edited/dismissed states.
+- Phase 4 backend tests added for clean word/sentence boundary snapping, rejecting unknown concept tags, topic clip coverage without excessive gaps/overlaps, flag-to-recut supersession, clip API generate/flag/recut flow, and clip migration coverage.
+- Phase 4 frontend tests added for reviewed-topic clip generation gating and superseded-clip spot-check action disabling.
+- Verification passed after Phase 4 clip extraction implementation on 2026-07-12:
+  - `npm run lint`
+  - `npm run typecheck`
+  - `npm run test`
+  - `UV_CACHE_DIR=.uv-cache uv run ruff check .`
+  - `UV_CACHE_DIR=.uv-cache uv run mypy app`
+  - `UV_CACHE_DIR=.uv-cache uv run pytest`
+  - `docker compose up --build -d`
+  - `docker compose ps` showed Postgres, pipeline, and web healthy.
+  - `npm run test:health` returned `web: ok` and `pipeline: ok`.
 - Verification passed after reviewed-state button feedback fix on 2026-07-11:
   - `npm run lint`
   - `npm run typecheck`

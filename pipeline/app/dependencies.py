@@ -1,6 +1,9 @@
 from functools import lru_cache
 
 from app.asr.factory import build_asr_provider
+from app.clips.factory import build_clip_extraction_agent
+from app.clips.postgres_repository import PostgresClipRepository
+from app.clips.service import ClipService
 from app.config import Settings, get_settings
 from app.graph.factory import build_concept_graph_agent
 from app.graph.review_postgres_repository import PostgresConceptGraphRepository
@@ -55,4 +58,17 @@ def build_concept_graph_service(settings: Settings) -> ConceptGraphService:
     return ConceptGraphService(
         repository=PostgresConceptGraphRepository(settings.database_url),
         agent=build_concept_graph_agent(settings),
+    )
+
+
+@lru_cache
+def get_clip_service() -> ClipService:
+    settings = get_settings()
+    return build_clip_service(settings)
+
+
+def build_clip_service(settings: Settings) -> ClipService:
+    return ClipService(
+        repository=PostgresClipRepository(settings.database_url),
+        agent=build_clip_extraction_agent(settings),
     )

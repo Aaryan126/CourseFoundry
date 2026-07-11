@@ -216,6 +216,25 @@ dd {
   color: #62625d;
 }
 
+.clipList {
+  display: grid;
+  gap: 0.75rem;
+  margin-top: 1rem;
+}
+
+.clipCard {
+  border: 1px solid #d8d8d2;
+  border-radius: 8px;
+  display: grid;
+  gap: 0.5rem;
+  padding: 0.9rem;
+}
+
+.clipCard.muted {
+  background: #f1f1ed;
+  color: #62625d;
+}
+
 @media (max-width: 900px) {
   .graphEditor {
     grid-template-columns: 1fr;

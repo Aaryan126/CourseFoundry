@@ -15,6 +15,7 @@ import {
   graphEdgeModels,
   graphNodeModels,
 } from "./graphModel";
+import { clipSpotCheckActionsDisabled, isTopicReadyForClipGeneration } from "./clipReview";
 import { acceptButtonDisabled, acceptButtonLabel } from "./reviewState";
 import { detectCoverageGaps } from "./topicCoverage";
 import { graphGenerationBlockedReason, reviewedTopicCount } from "./topicReview";
@@ -61,6 +62,29 @@ type GraphResponse = {
   warnings: string[];
 };
 
+type Clip = {
+  id: string;
+  topic_id: string;
+  start_seconds: number;
+  end_seconds: number;
+  type:
+    | "definition"
+    | "worked_example"
+    | "explanation"
+    | "misconception_correction"
+    | "prerequisite_recap";
+  difficulty: string | null;
+  status: "active" | "flagged" | "superseded";
+  concept_ids: string[];
+  ai_proposal: Record<string, unknown> | null;
+  instructor_revision: Record<string, unknown> | null;
+  flagged_at: string | null;
+  flag_note: string | null;
+  superseded_by_clip_id: string | null;
+  source_clip_id: string | null;
+  created_at: string | null;
+};
+
 const pipelineBaseUrl =
   process.env.NEXT_PUBLIC_PIPELINE_BASE_URL ?? "http://localhost:8000";
 
@@ -71,6 +95,8 @@ export default function HomePage() {
   const [transcript, setTranscript] = useState<Transcript | null>(null);
   const [topics, setTopics] = useState<Topic[]>([]);
   const [graph, setGraph] = useState<GraphResponse | null>(null);
+  const [clips, setClips] = useState<Clip[]>([]);
+  const [clipNotes, setClipNotes] = useState<Record<string, string>>({});
   const [conceptDrafts, setConceptDrafts] = useState<Record<string, ConceptDraft>>({});
   const [mergeSourceId, setMergeSourceId] = useState("");
   const [mergeTargetId, setMergeTargetId] = useState("");
@@ -127,6 +153,7 @@ export default function HomePage() {
     setTranscript(null);
     setTopics([]);
     setGraph(null);
+    setClips([]);
     const formData = new FormData();
     formData.append("file", selectedFile);
     await createJob(`${pipelineBaseUrl}/videos/upload`, {
@@ -142,6 +169,7 @@ export default function HomePage() {
     setTranscript(null);
     setTopics([]);
     setGraph(null);
+    setClips([]);
     await createJob(`${pipelineBaseUrl}/videos/url`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -181,6 +209,7 @@ export default function HomePage() {
       if (transcriptResponse.ok) {
         setTranscript((await transcriptResponse.json()) as Transcript);
         await loadTopics(nextJob.video_id);
+        await loadClips(nextJob.video_id);
         if (nextJob.course_id) await loadGraph(nextJob.course_id);
       }
     }
@@ -512,6 +541,78 @@ export default function HomePage() {
       to_concept_id: connection.target,
       rationale: "Instructor-created edge from graph canvas.",
     });
+  }
+
+  async function loadClips(videoId: string) {
+    const response = await fetch(`${pipelineBaseUrl}/videos/${videoId}/clips`);
+    if (!response.ok) {
+      setMessage(`Clip refresh failed with ${response.status}.`);
+      return;
+    }
+    setClips((await response.json()) as Clip[]);
+  }
+
+  async function generateClipsForTopic(topicId: string) {
+    setMessage(null);
+    const response = await fetch(`${pipelineBaseUrl}/topics/${topicId}/clips/generate`, {
+      method: "POST",
+    });
+    if (!response.ok) {
+      const body = await response.json().catch(() => null);
+      setMessage(body?.detail ?? `Clip generation failed with ${response.status}.`);
+      return;
+    }
+    if (job?.video_id) await loadClips(job.video_id);
+  }
+
+  async function flagClip(clipId: string) {
+    const note = clipNotes[clipId]?.trim();
+    if (!note) {
+      setMessage("Add a flag note before flagging a clip.");
+      return;
+    }
+    const clip = await clipRequest(`${pipelineBaseUrl}/clips/${clipId}/flag`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ note }),
+    });
+    if (clip) upsertClip(clip);
+  }
+
+  async function recutClip(clipId: string) {
+    const note = clipNotes[clipId]?.trim();
+    if (!note) {
+      setMessage("Add instructor notes before re-cutting a clip.");
+      return;
+    }
+    const clip = await clipRequest(`${pipelineBaseUrl}/clips/${clipId}/recut`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ note }),
+    });
+    if (clip && job?.video_id) {
+      setClipNotes((current) => ({ ...current, [clipId]: "" }));
+      await loadClips(job.video_id);
+    }
+  }
+
+  async function clipRequest(endpoint: string, init: RequestInit) {
+    setMessage(null);
+    const response = await fetch(endpoint, init);
+    if (!response.ok) {
+      const body = await response.json().catch(() => null);
+      setMessage(body?.detail ?? `Clip request failed with ${response.status}.`);
+      return null;
+    }
+    return (await response.json()) as Clip;
+  }
+
+  function upsertClip(clip: Clip) {
+    setClips((current) =>
+      [...current.filter((item) => item.id !== clip.id), clip].sort(
+        (first, second) => first.start_seconds - second.start_seconds,
+      ),
+    );
   }
 
   return (
@@ -1046,6 +1147,85 @@ export default function HomePage() {
               </div>
             </div>
           ) : null}
+        </section>
+      ) : null}
+
+      {job?.video_id && topics.length > 0 ? (
+        <section className="panel">
+          <div className="jobHeader">
+            <h2>Clip Spot Check</h2>
+            <div className="actions">
+              <button type="button" onClick={() => loadClips(job.video_id!)}>
+                Refresh
+              </button>
+            </div>
+          </div>
+
+          <div className="topicList">
+            {topics
+              .filter(isTopicReadyForClipGeneration)
+              .map((topic) => (
+                <article className="topicCard" key={topic.id}>
+                  <div className="topicHeader">
+                    <strong>{topic.title}</strong>
+                    <span>{formatTime(topic.start_seconds)} - {formatTime(topic.end_seconds)}</span>
+                  </div>
+                  <button type="button" onClick={() => generateClipsForTopic(topic.id)}>
+                    Generate clips for topic
+                  </button>
+                </article>
+              ))}
+          </div>
+
+          <div className="clipList">
+            {clips.map((clip) => (
+              <article
+                className={clip.status === "superseded" ? "clipCard muted" : "clipCard"}
+                key={clip.id}
+              >
+                <div className="topicHeader">
+                  <strong>{formatTime(clip.start_seconds)} - {formatTime(clip.end_seconds)}</strong>
+                  <span>{clip.status}</span>
+                </div>
+                <p>
+                  {clip.type.replaceAll("_", " ")}
+                  {clip.difficulty ? ` · ${clip.difficulty}` : ""}
+                </p>
+                <p>{clip.concept_ids.length} concept tag(s)</p>
+                {clip.ai_proposal?.rationale ? (
+                  <p className="evidence">Why: {String(clip.ai_proposal.rationale)}</p>
+                ) : null}
+                {clip.flag_note ? <p className="evidence">Flag: {clip.flag_note}</p> : null}
+                {clip.source_clip_id ? (
+                  <p className="evidence">Re-cut from clip {clip.source_clip_id}</p>
+                ) : null}
+                <textarea
+                  aria-label={`Flag note for clip ${clip.id}`}
+                  placeholder="Flag note or re-cut instruction"
+                  value={clipNotes[clip.id] ?? ""}
+                  onChange={(event) =>
+                    setClipNotes((current) => ({ ...current, [clip.id]: event.target.value }))
+                  }
+                />
+                <div className="actions">
+                  <button
+                    disabled={clipSpotCheckActionsDisabled(clip)}
+                    type="button"
+                    onClick={() => flagClip(clip.id)}
+                  >
+                    Flag clip
+                  </button>
+                  <button
+                    disabled={clipSpotCheckActionsDisabled(clip)}
+                    type="button"
+                    onClick={() => recutClip(clip.id)}
+                  >
+                    Re-cut with note
+                  </button>
+                </div>
+              </article>
+            ))}
+          </div>
         </section>
       ) : null}
     </main>
