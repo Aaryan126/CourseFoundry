@@ -1,6 +1,7 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.api.assessments import router as assessments_router
 from app.api.clips import router as clips_router
 from app.api.graph import router as graph_router
 from app.api.health import router as health_router
@@ -20,3 +21,4 @@ app.include_router(ingestion_router)
 app.include_router(topics_router)
 app.include_router(graph_router)
 app.include_router(clips_router)
+app.include_router(assessments_router)

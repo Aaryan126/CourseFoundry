@@ -7,7 +7,7 @@
 ## Current Phase
 
 **Active phase:** Phase 5 — Assessment Generation + Approve/Edit UI
-**Status:** In progress
+**Status:** Automated tests passing / awaiting human confirmation
 **Last updated:** 2026-07-12
 
 ---
@@ -21,7 +21,7 @@
 | 2 — Segmentation + editable outline | Complete | Yes | Yes | User confirmed Phase 2 human checklist; coverage-gap UX blocker fixed before completion. |
 | 3 — Concept graph + graph editor | Complete | Yes | Yes | User confirmed Phase 3 human checklist passed on 2026-07-12; graph structure held up reasonably well, edit interactions were usable, and full graph view stayed usable in current test scale. |
 | 4 — Clip extraction & tagging | Complete | Yes | Yes | User confirmed Phase 4 human checklist passed on 2026-07-12; preview player worked for spot checks, sampled clips met the no-mid-sentence quality bar, and flag/re-cut flow worked as expected. |
-| 5 — Assessment generation + approval UI | In progress | No | — | Building reviewed-input assessment generation, question HITL review, remediation map validation, regenerate flow, and unapproved-question learner gate. |
+| 5 — Assessment generation + approval UI | Automated tests passing / awaiting human confirmation | Yes | — | Reviewed-input assessment generation, question HITL review, remediation map validation, regenerate flow, and hard unapproved-question learner gate are built; awaiting user human checklist confirmation. |
 | 6 — Adaptive learning path engine | Not started | — | — | |
 | 7 — Learner experience (player) | Not started | — | — | |
 | 8 — Instructor dashboard | Not started | — | — | |
@@ -131,6 +131,12 @@ Status values to use: `Not started`, `In progress`, `Automated tests passing / a
   - Clip service normalizes adjacent overlaps introduced by boundary snapping before coverage validation.
   - Clip API endpoints exist for generating clips for a reviewed topic, listing video clips, flagging a clip with instructor notes, and re-cutting a flagged clip with notes.
   - Clip persistence stores source-video time references in `clips`, concept tags in `clip_concepts`, and flag/re-cut traceability via clip status and supersession fields.
+- Phase 5 assessment backend now exists:
+  - `AssessmentAgent` abstraction exists with OpenAI GPT-5.4 and deterministic local providers.
+  - Assessment generation consumes only reviewed topics, accepted/edited concepts linked to the topic, and active/flagged non-superseded clips.
+  - Assessment service validates remediation targets against usable reviewed clips and reviewed concepts before persistence.
+  - Question review endpoints exist for generate, list by video, accept, edit, dismiss, regenerate, and learner-gate checks.
+  - Learner gate endpoint hard-blocks topic visibility until the topic has an accepted or edited question.
 
 ### Frontend
 - Minimal Next.js app exists in `/web`.
@@ -157,6 +163,11 @@ Status values to use: `Not started`, `In progress`, `Automated tests passing / a
   - Clip generation buttons now require at least one accepted/edited graph concept linked to the topic and show a per-topic blocked reason when missing.
   - Clip cards now include an inline preview player that plays the source video using the stored clip start/end timestamps; this is a scoped Phase 4 instructor spot-check addendum, not full Phase 7 learner-player work.
   - Local uploaded source videos are served through `GET /videos/{video_id}/media` for instructor clip preview; URL-ingested videos redirect to their source URI when previewed.
+- Phase 5 assessment review UI now exists on the homepage:
+  - Reviewed topics show assessment generation prerequisites: accepted/edited topic, accepted/edited linked concepts, and usable active/flagged clips.
+  - Instructors can generate a question for a topic, review/edit the question body, question type, correct-answer JSON, confidence prompt, and remediation rules JSON.
+  - Questions use the same Accept AI suggestion, Edit manually, Dismiss, and completed-state button pattern established in Phases 2 and 3, plus Regenerate.
+  - The UI shows a per-topic learner-access gate status and keeps blocked topics visually explicit until a question is accepted or edited.
 
 ### Data model
 - Initial SQL migration exists at `/pipeline/migrations/001_initial_schema.sql`.
@@ -168,11 +179,13 @@ Status values to use: `Not started`, `In progress`, `Automated tests passing / a
 - Phase 2 topic review state is tracked on `topics.review_status` (`proposed`, `accepted`, `edited`, `dismissed`) plus `dismissed_at` and `updated_at`, while preserving `ai_proposal` separately from `instructor_revision`.
 - Phase 3 graph review migration adds `review_status`, `dismissed_at`, and `updated_at` to `concepts` and `concept_edges`, plus `merged_into_concept_id` on `concepts`.
 - Phase 4 clip review migration adds lightweight spot-check metadata to `clips`: `status` (`active`, `flagged`, `superseded`), `flagged_at`, `flag_note`, `superseded_by_clip_id`, `source_clip_id`, and `updated_at`.
+- Phase 5 question review migration adds `review_status`, `dismissed_at`, and `updated_at` to `questions` so proposed, accepted, edited, and dismissed questions are traceable.
 
 ### AI agents implemented
 - Segmentation agent exists. Production provider is OpenAI GPT-5.4 through a provider abstraction; deterministic local heuristic provider exists for tests/local development. Remaining target agents (per `plan.md`): clip extraction, concept-graph building, assessment generation, dashboard signal diagnosis. All LLM-powered agents should use OpenAI GPT-5.4 unless a later recorded architecture decision changes this.
 - Concept graph agent backend exists. Production provider is OpenAI GPT-5.4 through a provider abstraction; deterministic local heuristic provider exists for tests/local development.
 - Clip extraction agent backend exists. Production provider is OpenAI GPT-5.4 through a provider abstraction; deterministic local provider exists for tests/local development.
+- Assessment generation agent backend exists. Production provider is OpenAI GPT-5.4 through a provider abstraction; deterministic local provider exists for tests/local development.
 
 ### Test coverage
 - Shared package has a schema unit test.
@@ -191,6 +204,26 @@ Status values to use: `Not started`, `In progress`, `Automated tests passing / a
 - Phase 4 backend tests added for clean word/sentence boundary snapping, rejecting unknown concept tags, topic clip coverage without excessive gaps/overlaps, flag-to-recut supersession, clip API generate/flag/recut flow, and clip migration coverage.
 - Phase 4 frontend tests added for reviewed-topic clip generation gating and superseded-clip spot-check action disabling.
 - Phase 4 preview-player addendum tests added for local uploaded media serving and exact clip timestamp media-fragment URL generation.
+- Phase 5 backend tests added for remediation target validation, generate/accept learner-gate flow, regenerate variant replacement, instructor-edit traceability, question migration coverage, and assessment API review/gate flow.
+- Verification passed for the Phase 5 backend slice on 2026-07-12:
+  - `UV_CACHE_DIR=.uv-cache uv run ruff check .`
+  - `UV_CACHE_DIR=.uv-cache uv run mypy app`
+  - `UV_CACHE_DIR=.uv-cache uv run pytest`
+- Phase 5 frontend tests added for assessment generation prerequisites and the accepted/edited-question learner-access gate.
+- Verification passed for the Phase 5 frontend slice on 2026-07-12:
+  - `npm run lint`
+  - `npm run typecheck`
+  - `npm run test`
+- Verification passed after Phase 5 implementation on 2026-07-12:
+  - `npm run lint`
+  - `npm run typecheck`
+  - `npm run test`
+  - `UV_CACHE_DIR=.uv-cache uv run ruff check .`
+  - `UV_CACHE_DIR=.uv-cache uv run mypy app`
+  - `UV_CACHE_DIR=.uv-cache uv run pytest`
+  - `docker compose up --build -d`
+  - `docker compose ps` showed Postgres, pipeline, and web healthy.
+  - `npm run test:health` returned `web: ok` and `pipeline: ok`.
 - Verification passed after Phase 4 preview-player addendum on 2026-07-12:
   - `npm run lint`
   - `npm run typecheck`

@@ -242,6 +242,24 @@ dd {
   width: 100%;
 }
 
+.questionList {
+  display: grid;
+  gap: 0.75rem;
+  margin-top: 0.5rem;
+}
+
+.questionReviewItem {
+  border-left: 3px solid #62625d;
+  display: grid;
+  gap: 0.5rem;
+  padding-left: 0.75rem;
+}
+
+.questionReviewItem.muted {
+  color: #62625d;
+  opacity: 0.7;
+}
+
 @media (max-width: 900px) {
   .graphEditor {
     grid-template-columns: 1fr;

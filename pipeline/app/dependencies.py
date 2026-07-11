@@ -1,6 +1,9 @@
 from functools import lru_cache
 
 from app.asr.factory import build_asr_provider
+from app.assessments.factory import build_assessment_agent
+from app.assessments.postgres_repository import PostgresAssessmentRepository
+from app.assessments.service import AssessmentService
 from app.clips.factory import build_clip_extraction_agent
 from app.clips.postgres_repository import PostgresClipRepository
 from app.clips.service import ClipService
@@ -71,4 +74,17 @@ def build_clip_service(settings: Settings) -> ClipService:
     return ClipService(
         repository=PostgresClipRepository(settings.database_url),
         agent=build_clip_extraction_agent(settings),
+    )
+
+
+@lru_cache
+def get_assessment_service() -> AssessmentService:
+    settings = get_settings()
+    return build_assessment_service(settings)
+
+
+def build_assessment_service(settings: Settings) -> AssessmentService:
+    return AssessmentService(
+        repository=PostgresAssessmentRepository(settings.database_url),
+        agent=build_assessment_agent(settings),
     )
