@@ -7,7 +7,7 @@
 ## Current Phase
 
 **Active phase:** Phase 3 — Concept & Prerequisite Graph + Graph Editor
-**Status:** In progress — planning
+**Status:** Automated tests passing / awaiting human confirmation
 **Last updated:** 2026-07-11
 
 ---
@@ -19,7 +19,7 @@
 | 0 — Scaffolding & architecture decisions | Complete | Yes | Yes | User confirmed Phase 0 human checklist passed on 2026-07-11. |
 | 1 — Video ingestion & transcription | Complete | Yes | Yes | User confirmed Phase 1 human checklist passed on 2026-07-11. |
 | 2 — Segmentation + editable outline | Complete | Yes | Yes | User confirmed Phase 2 human checklist; coverage-gap UX blocker fixed before completion. |
-| 3 — Concept graph + graph editor | In progress | — | — | Planning started after Phase 2 completion; no Phase 3 code written yet. |
+| 3 — Concept graph + graph editor | Automated tests passing / awaiting human confirmation | Yes | — | Buildable Phase 3 work finished; awaiting user confirmation of human checklist. |
 | 4 — Clip extraction & tagging | Not started | — | — | |
 | 5 — Assessment generation + approval UI | Not started | — | — | |
 | 6 — Adaptive learning path engine | Not started | — | — | |
@@ -50,6 +50,7 @@ Status values to use: `Not started`, `In progress`, `Automated tests passing / a
 - 2026-07-11: Changed the recommended LLM stack to OpenAI GPT-5.4 at user request. Updated `prd.md` Section 8 and `plan.md` agent deliverables to match.
 - 2026-07-11: Process clarification from user: future architecture decisions must be proposed and approved before being logged as confirmed in `implementation.md`; no doc changes needed because this clarifies how `AGENTS.md` should be applied.
 - 2026-07-11: User initialized git and made the initial commit. Standing practice added to `AGENTS.md`: commit at meaningful checkpoints, at end of each phase at minimum.
+- 2026-07-11: Phase 3 graph review decisions: concepts and edges both use proposed/accepted/edited/dismissed review states; merge duplicate concepts is in scope for Phase 3; dismissed concepts and edges remain visible in the graph editor with muted styling for traceability.
 
 ---
 
@@ -106,6 +107,15 @@ Status values to use: `Not started`, `In progress`, `Automated tests passing / a
     - `POST /videos/topics/{topic_id}/dismiss` dismisses a topic without deleting its trace.
     - `POST /videos/topics/merge` merges adjacent topics as an instructor revision.
     - `POST /videos/topics/{topic_id}/split` splits a topic into two instructor revisions.
+- Phase 3 graph backend is in progress:
+  - `ConceptGraphAgent` abstraction exists with OpenAI GPT-5.4 and deterministic local providers.
+  - Graph generation uses accepted/edited topics as input and produces proposed concepts plus proposed prerequisite edges.
+  - Concept and edge review endpoints exist for generate, list, accept, edit, dismiss, merge duplicate concepts, and add/edit/dismiss/accept edges.
+  - Pure Python DAG validator exists for unit tests and service-level checks.
+  - Postgres graph review repository enforces DAG validation with a recursive CTE before inserting/updating active edges.
+  - Dismissing a concept keeps it visible and auto-dismisses incident edges so orphaning is explicit.
+  - Merging duplicate concepts marks the source concept dismissed, records `merged_into_concept_id`, and relinks/dismisses affected edges as needed.
+  - Graph responses include warning strings for isolated active concepts, cycles, and dismissed edges retained for traceability.
 
 ### Frontend
 - Minimal Next.js app exists in `/web`.
@@ -113,6 +123,15 @@ Status values to use: `Not started`, `In progress`, `Automated tests passing / a
 - Homepage now provides a Phase 1 instructor ingestion UI: file upload, direct/YouTube URL submission, job refresh, status display, and transcript display after completion.
 - Homepage now includes the Phase 2 editable topic outline UI once a transcript is available: generate outline, refresh topics, inline title/summary/time edits, Accept AI suggestion, Edit manually, Dismiss, Split, Merge next, boundary slider re-timing, and manual topic add form.
 - Phase 2 outline UI includes a coverage-gap warning that detects source video ranges not covered by active topics, including gaps created by dismissing a topic. The warning reports the unassigned duration and exact time range so the instructor can consciously resolve or accept the gap.
+- Phase 3 graph editor UI exists on the homepage:
+  - Uses React Flow (`@xyflow/react`) for the visual concept/prerequisite graph canvas.
+  - Provides graph generation and refresh actions once a course exists.
+  - Displays graph warnings from the backend.
+  - Keeps dismissed concepts and edges visible with muted styling.
+  - Provides node-level Accept AI suggestion, Edit manually, and Dismiss actions.
+  - Provides edge-level Accept AI suggestion and Dismiss actions.
+  - Provides merge duplicate concept controls and add-edge controls; edges can also be created from the graph canvas connection gesture.
+- Phase 3 graph editor UI can now load/generate a graph, visually inspect prerequisite edges, review concepts and edges, merge duplicate concepts, create new edges, and see backend graph warnings.
 
 ### Data model
 - Initial SQL migration exists at `/pipeline/migrations/001_initial_schema.sql`.
@@ -122,9 +141,11 @@ Status values to use: `Not started`, `In progress`, `Automated tests passing / a
 - Concept graph is modeled with Postgres adjacency table `concept_edges`.
 - Phase 1 transcription state is tracked in `ingestion_jobs`; completed transcripts are persisted on `videos.transcript`.
 - Phase 2 topic review state is tracked on `topics.review_status` (`proposed`, `accepted`, `edited`, `dismissed`) plus `dismissed_at` and `updated_at`, while preserving `ai_proposal` separately from `instructor_revision`.
+- Phase 3 graph review migration adds `review_status`, `dismissed_at`, and `updated_at` to `concepts` and `concept_edges`, plus `merged_into_concept_id` on `concepts`.
 
 ### AI agents implemented
 - Segmentation agent exists. Production provider is OpenAI GPT-5.4 through a provider abstraction; deterministic local heuristic provider exists for tests/local development. Remaining target agents (per `plan.md`): clip extraction, concept-graph building, assessment generation, dashboard signal diagnosis. All LLM-powered agents should use OpenAI GPT-5.4 unless a later recorded architecture decision changes this.
+- Concept graph agent backend exists. Production provider is OpenAI GPT-5.4 through a provider abstraction; deterministic local heuristic provider exists for tests/local development.
 
 ### Test coverage
 - Shared package has a schema unit test.
@@ -136,6 +157,20 @@ Status values to use: `Not started`, `In progress`, `Automated tests passing / a
 - Phase 2 tests added for topic range validation, repeated-intro ASR artifact filtering, fixture segmentation target duration, merge/split instructor revisions, topic edit traceability, and topic review API accept/edit/dismiss flow.
 - Added regression coverage for Postgres `numeric`/Python `Decimal` topic timestamp parsing after human testing found a segmentation response crash.
 - Added frontend regression coverage for detecting the unassigned time range left when a topic is dismissed from the active outline.
+- Phase 3 backend tests added for DAG cycle rejection, graph proposal persistence, concept edit traceability, edge acceptance, concept dismissal with orphaned edge dismissal, duplicate concept merge, and graph API review flows. Frontend graph editor tests are not implemented yet.
+- Phase 3 frontend tests added for graph model transformation, including dismissed concepts/edges remaining visible but muted.
+- Verification passed for Phase 3 on 2026-07-11:
+  - `npm run lint`
+  - `npm run typecheck`
+  - `npm run test`
+  - `UV_CACHE_DIR=.uv-cache uv run ruff check .`
+  - `UV_CACHE_DIR=.uv-cache uv run mypy app`
+  - `UV_CACHE_DIR=.uv-cache uv run pytest`
+  - `npm audit --audit-level=moderate` still reports the known PostCSS-through-Next moderate advisory; the suggested fix remains a breaking downgrade, so no automated fix was applied.
+  - `docker compose up --build -d`
+  - `docker compose ps` showed Postgres, pipeline, and web healthy.
+  - `npm run test:health` returned `web: ok` and `pipeline: ok`.
+  - `GET /courses/{course_id}/graph` returned 200 against the local Compose stack.
 - Verification passed after coverage-gap warning fix on 2026-07-11:
   - `npm run lint`
   - `npm run typecheck`
@@ -182,6 +217,6 @@ Status values to use: `Not started`, `In progress`, `Automated tests passing / a
 
 ## Immediate Next Steps
 
-1. Present Phase 3 graph-building/editor plan and open questions before writing code.
-2. After plan approval, implement graph-building agent, graph review endpoints, visual editor, DAG validation, and tests.
-3. When Phase 3 automated tests pass, present the Phase 3 human test checklist from `plan.md`.
+1. User runs the Phase 3 human test checklist from `plan.md`.
+2. If user confirms the human checklist passes, mark Phase 3 Complete.
+3. After Phase 3 completion, move to Phase 4 clip extraction and tagging.

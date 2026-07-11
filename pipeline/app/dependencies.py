@@ -2,6 +2,9 @@ from functools import lru_cache
 
 from app.asr.factory import build_asr_provider
 from app.config import Settings, get_settings
+from app.graph.factory import build_concept_graph_agent
+from app.graph.review_postgres_repository import PostgresConceptGraphRepository
+from app.graph.review_service import ConceptGraphService
 from app.ingestion.postgres_repository import PostgresIngestionRepository
 from app.ingestion.service import IngestionService
 from app.ingestion.storage import LocalUploadStorage
@@ -39,4 +42,17 @@ def build_segmentation_service(settings: Settings) -> SegmentationService:
     return SegmentationService(
         repository=PostgresTopicRepository(settings.database_url),
         agent=build_segmentation_agent(settings),
+    )
+
+
+@lru_cache
+def get_concept_graph_service() -> ConceptGraphService:
+    settings = get_settings()
+    return build_concept_graph_service(settings)
+
+
+def build_concept_graph_service(settings: Settings) -> ConceptGraphService:
+    return ConceptGraphService(
+        repository=PostgresConceptGraphRepository(settings.database_url),
+        agent=build_concept_graph_agent(settings),
     )

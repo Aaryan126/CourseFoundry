@@ -11,6 +11,7 @@ body {
 
 button,
 input,
+select,
 textarea {
   font: inherit;
 }
@@ -29,6 +30,7 @@ button:disabled {
 }
 
 input,
+select,
 textarea {
   border: 1px solid #b9b9b2;
   padding: 0.65rem;
@@ -162,4 +164,60 @@ dd {
   border-top: 1px solid #d8d8d2;
   margin-top: 1rem;
   padding-top: 1rem;
+}
+
+.graphEditor {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: minmax(0, 1.2fr) minmax(320px, 0.8fr);
+  margin-top: 1rem;
+}
+
+.graphCanvas {
+  border: 1px solid #d8d8d2;
+  height: 520px;
+  min-width: 0;
+}
+
+.graphNode {
+  white-space: pre-line;
+}
+
+.graphNode.muted {
+  opacity: 0.45;
+}
+
+.graphEdge.muted {
+  opacity: 0.35;
+}
+
+.graphPanels {
+  display: grid;
+  gap: 1rem;
+}
+
+.graphList {
+  display: grid;
+  gap: 0.75rem;
+  max-height: 520px;
+  overflow: auto;
+}
+
+.graphReviewItem {
+  border: 1px solid #d8d8d2;
+  border-radius: 8px;
+  display: grid;
+  gap: 0.5rem;
+  padding: 0.75rem;
+}
+
+.graphReviewItem.muted {
+  background: #f1f1ed;
+  color: #62625d;
+}
+
+@media (max-width: 900px) {
+  .graphEditor {
+    grid-template-columns: 1fr;
+  }
 }

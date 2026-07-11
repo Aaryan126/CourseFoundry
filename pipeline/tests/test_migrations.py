@@ -6,6 +6,9 @@ def test_initial_migration_contains_prd_phase_zero_entities() -> None:
     topic_review_migration = Path("migrations/003_topic_review_status.sql").read_text(
         encoding="utf-8"
     )
+    graph_review_migration = Path("migrations/004_graph_review_status.sql").read_text(
+        encoding="utf-8"
+    )
 
     for table_name in [
         "users",
@@ -36,3 +39,5 @@ def test_initial_migration_contains_prd_phase_zero_entities() -> None:
     assert "instructor_revision jsonb" in migration
     assert "topics_review_status" in topic_review_migration
     assert "review_status" in topic_review_migration
+    assert "concepts_review_status" in graph_review_migration
+    assert "concept_edges_review_status" in graph_review_migration

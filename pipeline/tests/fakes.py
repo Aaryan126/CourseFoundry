@@ -4,6 +4,20 @@ from uuid import UUID, uuid4
 from fastapi import UploadFile
 
 from app.asr.base import ASRProvider, Transcript, TranscriptWord
+from app.graph.agent import ConceptGraphAgent
+from app.graph.models import (
+    Concept,
+    ConceptEdit,
+    ConceptGraph,
+    ConceptGraphEdge,
+    ConceptGraphProposal,
+    CourseGraphContext,
+    EdgeEdit,
+    GraphReviewStatus,
+    TopicContext,
+)
+from app.graph.review_repository import ConceptGraphRepository
+from app.graph.validator import GraphValidationError, validate_no_cycle
 from app.ingestion.models import (
     IngestionJob,
     IngestionJobStatus,
@@ -133,6 +147,265 @@ class StaticSegmentationAgent(SegmentationAgent):
     async def propose_topics(self, transcript: VideoTranscript) -> tuple[TopicProposal, ...]:
         del transcript
         return self._proposals
+
+
+class StaticConceptGraphAgent(ConceptGraphAgent):
+    def __init__(self, proposal: ConceptGraphProposal) -> None:
+        self._proposal = proposal
+
+    async def propose_graph(self, context: CourseGraphContext) -> ConceptGraphProposal:
+        del context
+        return self._proposal
+
+
+class MemoryConceptGraphRepository(ConceptGraphRepository):
+    def __init__(self, context: CourseGraphContext | None = None) -> None:
+        self.context = context or CourseGraphContext(
+            course_id=uuid4(),
+            topics=(
+                TopicContext(
+                    id=uuid4(),
+                    title="Vectors",
+                    summary="Vector basics",
+                    start_seconds=0,
+                    end_seconds=600,
+                ),
+            ),
+        )
+        self.concepts: dict[UUID, Concept] = {}
+        self.edges: dict[UUID, ConceptGraphEdge] = {}
+
+    async def get_course_context(self, course_id: UUID) -> CourseGraphContext | None:
+        if course_id != self.context.course_id:
+            return None
+        return self.context
+
+    async def replace_ai_graph(
+        self,
+        course_id: UUID,
+        proposal: ConceptGraphProposal,
+    ) -> ConceptGraph:
+        self.concepts = {
+            concept_id: concept
+            for concept_id, concept in self.concepts.items()
+            if not (
+                concept.course_id == course_id
+                and concept.review_status == GraphReviewStatus.PROPOSED
+            )
+        }
+        self.edges = {
+            edge_id: edge
+            for edge_id, edge in self.edges.items()
+            if edge.review_status != GraphReviewStatus.PROPOSED
+        }
+        key_to_id: dict[str, UUID] = {}
+        for proposal_concept in proposal.concepts:
+            concept = Concept(
+                id=uuid4(),
+                course_id=course_id,
+                name=proposal_concept.name,
+                description=proposal_concept.description,
+                review_status=GraphReviewStatus.PROPOSED,
+                ai_proposal={
+                    "key": proposal_concept.key,
+                    "name": proposal_concept.name,
+                    "description": proposal_concept.description,
+                    "topic_ids": [str(topic_id) for topic_id in proposal_concept.topic_ids],
+                    "evidence": proposal_concept.evidence,
+                    "confidence": proposal_concept.confidence,
+                },
+                instructor_revision=None,
+                approved_at=None,
+                dismissed_at=None,
+                merged_into_concept_id=None,
+            )
+            self.concepts[concept.id] = concept
+            key_to_id[proposal_concept.key] = concept.id
+        for proposal_edge in proposal.edges:
+            from_id = key_to_id[proposal_edge.from_key]
+            to_id = key_to_id[proposal_edge.to_key]
+            validate_no_cycle(_active_edge_pairs(self.edges) | {(from_id, to_id)})
+            edge = ConceptGraphEdge(
+                id=uuid4(),
+                from_concept_id=from_id,
+                to_concept_id=to_id,
+                relationship="requires",
+                review_status=GraphReviewStatus.PROPOSED,
+                ai_proposal={
+                    "from_key": proposal_edge.from_key,
+                    "to_key": proposal_edge.to_key,
+                    "rationale": proposal_edge.rationale,
+                    "evidence": proposal_edge.evidence,
+                    "confidence": proposal_edge.confidence,
+                },
+                instructor_revision=None,
+                approved_at=None,
+                dismissed_at=None,
+            )
+            self.edges[edge.id] = edge
+        return await self.get_graph(course_id)
+
+    async def get_graph(self, course_id: UUID) -> ConceptGraph:
+        return ConceptGraph(
+            course_id=course_id,
+            concepts=tuple(
+                concept for concept in self.concepts.values() if concept.course_id == course_id
+            ),
+            edges=tuple(self.edges.values()),
+        )
+
+    async def edit_concept(self, concept_id: UUID, edit: ConceptEdit) -> Concept | None:
+        concept = self.concepts.get(concept_id)
+        if concept is None:
+            return None
+        updated = _replace_concept(
+            concept,
+            name=edit.name,
+            description=edit.description,
+            review_status=GraphReviewStatus.EDITED,
+            instructor_revision={
+                "name": edit.name,
+                "description": edit.description,
+                "action": edit.action,
+            },
+            approved_at="now",
+            dismissed_at=None,
+        )
+        self.concepts[concept_id] = updated
+        return updated
+
+    async def accept_concept(self, concept_id: UUID) -> Concept | None:
+        concept = self.concepts.get(concept_id)
+        if concept is None:
+            return None
+        updated = _replace_concept(
+            concept,
+            review_status=GraphReviewStatus.ACCEPTED,
+            approved_at="now",
+            dismissed_at=None,
+        )
+        self.concepts[concept_id] = updated
+        return updated
+
+    async def dismiss_concept(self, concept_id: UUID) -> Concept | None:
+        concept = self.concepts.get(concept_id)
+        if concept is None:
+            return None
+        updated = _replace_concept(
+            concept,
+            review_status=GraphReviewStatus.DISMISSED,
+            dismissed_at="now",
+        )
+        self.concepts[concept_id] = updated
+        for edge_id, edge in list(self.edges.items()):
+            if edge.from_concept_id == concept_id or edge.to_concept_id == concept_id:
+                self.edges[edge_id] = _replace_edge(
+                    edge,
+                    review_status=GraphReviewStatus.DISMISSED,
+                    dismissed_at="now",
+                    instructor_revision={"action": "auto_dismiss_orphaned_by_concept"},
+                )
+        return updated
+
+    async def merge_concepts(
+        self,
+        source_concept_id: UUID,
+        target_concept_id: UUID,
+    ) -> Concept | None:
+        source = self.concepts.get(source_concept_id)
+        if source is None or target_concept_id not in self.concepts:
+            return None
+        self.concepts[source_concept_id] = _replace_concept(
+            source,
+            review_status=GraphReviewStatus.DISMISSED,
+            dismissed_at="now",
+            merged_into_concept_id=target_concept_id,
+            instructor_revision={
+                "action": "merge",
+                "merged_into_concept_id": str(target_concept_id),
+            },
+        )
+        for edge_id, edge in list(self.edges.items()):
+            from_id = (
+                target_concept_id
+                if edge.from_concept_id == source_concept_id
+                else edge.from_concept_id
+            )
+            to_id = (
+                target_concept_id
+                if edge.to_concept_id == source_concept_id
+                else edge.to_concept_id
+            )
+            if from_id == to_id:
+                self.edges[edge_id] = _replace_edge(
+                    edge,
+                    review_status=GraphReviewStatus.DISMISSED,
+                    dismissed_at="now",
+                )
+            elif from_id != edge.from_concept_id or to_id != edge.to_concept_id:
+                self.edges[edge_id] = _replace_edge(
+                    edge,
+                    from_concept_id=from_id,
+                    to_concept_id=to_id,
+                    review_status=GraphReviewStatus.EDITED,
+                    instructor_revision={"action": "merge_relink"},
+                    approved_at="now",
+                )
+        return self.concepts[source_concept_id]
+
+    async def add_edge(self, course_id: UUID, edit: EdgeEdit) -> ConceptGraphEdge:
+        del course_id
+        _raise_if_cycle(self.edges, edit.from_concept_id, edit.to_concept_id)
+        edge = ConceptGraphEdge(
+            id=uuid4(),
+            from_concept_id=edit.from_concept_id,
+            to_concept_id=edit.to_concept_id,
+            relationship="requires",
+            review_status=GraphReviewStatus.EDITED,
+            ai_proposal=None,
+            instructor_revision=_edge_edit_json(edit),
+            approved_at="now",
+            dismissed_at=None,
+        )
+        self.edges[edge.id] = edge
+        return edge
+
+    async def edit_edge(self, edge_id: UUID, edit: EdgeEdit) -> ConceptGraphEdge | None:
+        edge = self.edges.get(edge_id)
+        if edge is None:
+            return None
+        _raise_if_cycle(self.edges, edit.from_concept_id, edit.to_concept_id, edge_id)
+        updated = _replace_edge(
+            edge,
+            from_concept_id=edit.from_concept_id,
+            to_concept_id=edit.to_concept_id,
+            review_status=GraphReviewStatus.EDITED,
+            instructor_revision=_edge_edit_json(edit),
+            approved_at="now",
+            dismissed_at=None,
+        )
+        self.edges[edge_id] = updated
+        return updated
+
+    async def accept_edge(self, edge_id: UUID) -> ConceptGraphEdge | None:
+        edge = self.edges.get(edge_id)
+        if edge is None:
+            return None
+        updated = _replace_edge(edge, review_status=GraphReviewStatus.ACCEPTED, approved_at="now")
+        self.edges[edge_id] = updated
+        return updated
+
+    async def dismiss_edge(self, edge_id: UUID) -> ConceptGraphEdge | None:
+        edge = self.edges.get(edge_id)
+        if edge is None:
+            return None
+        updated = _replace_edge(
+            edge,
+            review_status=GraphReviewStatus.DISMISSED,
+            dismissed_at="now",
+        )
+        self.edges[edge_id] = updated
+        return updated
 
 
 class MemoryTopicRepository(TopicRepository):
@@ -328,6 +601,94 @@ def _replace_topic(
         approved_at=topic.approved_at if approved_at is None else approved_at,
         dismissed_at=topic.dismissed_at if dismissed_at is None else dismissed_at,
     )
+
+
+def _replace_concept(
+    concept: Concept,
+    *,
+    name: str | None = None,
+    description: str | None = None,
+    review_status: GraphReviewStatus | None = None,
+    instructor_revision: dict[str, object] | None = None,
+    approved_at: str | None = None,
+    dismissed_at: str | None = None,
+    merged_into_concept_id: UUID | None = None,
+) -> Concept:
+    return Concept(
+        id=concept.id,
+        course_id=concept.course_id,
+        name=concept.name if name is None else name,
+        description=concept.description if description is None else description,
+        review_status=concept.review_status if review_status is None else review_status,
+        ai_proposal=concept.ai_proposal,
+        instructor_revision=(
+            concept.instructor_revision if instructor_revision is None else instructor_revision
+        ),
+        approved_at=concept.approved_at if approved_at is None else approved_at,
+        dismissed_at=concept.dismissed_at if dismissed_at is None else dismissed_at,
+        merged_into_concept_id=(
+            concept.merged_into_concept_id
+            if merged_into_concept_id is None
+            else merged_into_concept_id
+        ),
+    )
+
+
+def _replace_edge(
+    edge: ConceptGraphEdge,
+    *,
+    from_concept_id: UUID | None = None,
+    to_concept_id: UUID | None = None,
+    review_status: GraphReviewStatus | None = None,
+    instructor_revision: dict[str, object] | None = None,
+    approved_at: str | None = None,
+    dismissed_at: str | None = None,
+) -> ConceptGraphEdge:
+    return ConceptGraphEdge(
+        id=edge.id,
+        from_concept_id=edge.from_concept_id if from_concept_id is None else from_concept_id,
+        to_concept_id=edge.to_concept_id if to_concept_id is None else to_concept_id,
+        relationship=edge.relationship,
+        review_status=edge.review_status if review_status is None else review_status,
+        ai_proposal=edge.ai_proposal,
+        instructor_revision=(
+            edge.instructor_revision if instructor_revision is None else instructor_revision
+        ),
+        approved_at=edge.approved_at if approved_at is None else approved_at,
+        dismissed_at=edge.dismissed_at if dismissed_at is None else dismissed_at,
+    )
+
+
+def _edge_edit_json(edit: EdgeEdit) -> dict[str, object]:
+    return {
+        "from_concept_id": str(edit.from_concept_id),
+        "to_concept_id": str(edit.to_concept_id),
+        "rationale": edit.rationale,
+        "action": edit.action,
+    }
+
+
+def _active_edge_pairs(
+    edges: dict[UUID, ConceptGraphEdge],
+    ignore_edge_id: UUID | None = None,
+) -> set[tuple[UUID, UUID]]:
+    return {
+        (edge.from_concept_id, edge.to_concept_id)
+        for edge_id, edge in edges.items()
+        if edge.review_status != GraphReviewStatus.DISMISSED and edge_id != ignore_edge_id
+    }
+
+
+def _raise_if_cycle(
+    edges: dict[UUID, ConceptGraphEdge],
+    from_id: UUID,
+    to_id: UUID,
+    ignore_edge_id: UUID | None = None,
+) -> None:
+    try:
+        validate_no_cycle(_active_edge_pairs(edges, ignore_edge_id) | {(from_id, to_id)})
+    except GraphValidationError as exc:
+        raise ValueError(str(exc)) from exc
 
 
 def _edit_json(edit: TopicEdit) -> dict[str, object]:
