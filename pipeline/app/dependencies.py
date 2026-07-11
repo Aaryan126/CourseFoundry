@@ -6,6 +6,9 @@ from app.ingestion.postgres_repository import PostgresIngestionRepository
 from app.ingestion.service import IngestionService
 from app.ingestion.storage import LocalUploadStorage
 from app.ingestion.url_fetcher import DirectUrlFetcher
+from app.segmentation.factory import build_segmentation_agent
+from app.segmentation.postgres_repository import PostgresTopicRepository
+from app.segmentation.service import SegmentationService
 
 
 @lru_cache
@@ -23,4 +26,17 @@ def build_ingestion_service(settings: Settings) -> IngestionService:
             settings.local_video_storage_path,
             settings.direct_url_download_timeout_seconds,
         ),
+    )
+
+
+@lru_cache
+def get_segmentation_service() -> SegmentationService:
+    settings = get_settings()
+    return build_segmentation_service(settings)
+
+
+def build_segmentation_service(settings: Settings) -> SegmentationService:
+    return SegmentationService(
+        repository=PostgresTopicRepository(settings.database_url),
+        agent=build_segmentation_agent(settings),
     )
