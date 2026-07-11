@@ -15,7 +15,12 @@ import {
   graphEdgeModels,
   graphNodeModels,
 } from "./graphModel";
-import { clipSpotCheckActionsDisabled, isTopicReadyForClipGeneration } from "./clipReview";
+import {
+  clipSpotCheckActionsDisabled,
+  reviewedConceptCountForTopic,
+  isTopicReviewedForClipGeneration,
+  topicClipGenerationBlockReason,
+} from "./clipReview";
 import { acceptButtonDisabled, acceptButtonLabel } from "./reviewState";
 import { detectCoverageGaps } from "./topicCoverage";
 import { graphGenerationBlockedReason, reviewedTopicCount } from "./topicReview";
@@ -1163,18 +1168,31 @@ export default function HomePage() {
 
           <div className="topicList">
             {topics
-              .filter(isTopicReadyForClipGeneration)
-              .map((topic) => (
-                <article className="topicCard" key={topic.id}>
-                  <div className="topicHeader">
-                    <strong>{topic.title}</strong>
-                    <span>{formatTime(topic.start_seconds)} - {formatTime(topic.end_seconds)}</span>
-                  </div>
-                  <button type="button" onClick={() => generateClipsForTopic(topic.id)}>
-                    Generate clips for topic
-                  </button>
-                </article>
-              ))}
+              .filter(isTopicReviewedForClipGeneration)
+              .map((topic) => {
+                const concepts = graph?.concepts ?? [];
+                const blockReason = topicClipGenerationBlockReason(topic, concepts);
+                const reviewedConcepts = reviewedConceptCountForTopic(topic.id, concepts);
+                return (
+                  <article className="topicCard" key={topic.id}>
+                    <div className="topicHeader">
+                      <strong>{topic.title}</strong>
+                      <span>
+                        {formatTime(topic.start_seconds)} - {formatTime(topic.end_seconds)}
+                      </span>
+                    </div>
+                    <p>{reviewedConcepts} reviewed linked concept(s)</p>
+                    {blockReason ? <p className="message">{blockReason}</p> : null}
+                    <button
+                      disabled={blockReason !== null}
+                      type="button"
+                      onClick={() => generateClipsForTopic(topic.id)}
+                    >
+                      Generate clips for topic
+                    </button>
+                  </article>
+                );
+              })}
           </div>
 
           <div className="clipList">

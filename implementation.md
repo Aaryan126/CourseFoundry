@@ -20,7 +20,7 @@
 | 1 — Video ingestion & transcription | Complete | Yes | Yes | User confirmed Phase 1 human checklist passed on 2026-07-11. |
 | 2 — Segmentation + editable outline | Complete | Yes | Yes | User confirmed Phase 2 human checklist; coverage-gap UX blocker fixed before completion. |
 | 3 — Concept graph + graph editor | Complete | Yes | Yes | User confirmed Phase 3 human checklist passed on 2026-07-12; graph structure held up reasonably well, edit interactions were usable, and full graph view stayed usable in current test scale. |
-| 4 — Clip extraction & tagging | Automated tests passing / awaiting human confirmation | Yes | — | Clean-boundary clip extraction, graph concept tagging, lightweight flagging, and re-cut flow implemented; awaiting user human checklist confirmation. |
+| 4 — Clip extraction & tagging | Automated tests passing / awaiting human confirmation | Yes | — | Clip spot-check UI now gates generation per topic on reviewed graph concept tags and explains missing prerequisites; awaiting user human checklist confirmation. |
 | 5 — Assessment generation + approval UI | Not started | — | — | |
 | 6 — Adaptive learning path engine | Not started | — | — | |
 | 7 — Learner experience (player) | Not started | — | — | |
@@ -67,6 +67,7 @@ Status values to use: `Not started`, `In progress`, `Automated tests passing / a
 - 2026-07-11: Human Phase 3 testing confirmed accept actions persist, but reviewed topics/concepts still looked actionable because the accept button remained visually unchanged. Fixed by showing completed disabled button states (`Accepted`, `Edited`, `Dismissed`) for reviewed topics, concepts, and edges.
 - 2026-07-12: Phase 3 human test found the generated prerequisite structure reasonably matched the real lecture and edit interactions were usable. No specific blocking wrong/missing edges were reported; continue logging concrete edge-quality misses as more lecture types are tested.
 - 2026-07-12: Phase 3 full-graph view stayed usable at the current tested scale, but the `prd.md` Section 12 focus-view risk remains open for larger courses with dense graphs.
+- 2026-07-12: Phase 4 human testing found clip generation returned 400 for an accepted topic with no reviewed concept tags. Backend behavior is correct because clips must be concept-tagged from the reviewed graph; fixed the UI to block/explain this prerequisite per topic and show reviewed linked concept counts.
 
 ---
 
@@ -149,6 +150,7 @@ Status values to use: `Not started`, `In progress`, `Automated tests passing / a
   - Generated clips list time range, type, difficulty, concept-tag count, status, rationale, flag note, and re-cut provenance.
   - Instructors can flag a clip with notes and re-cut a clip with instructor notes.
   - Superseded clips remain visible for traceability but cannot be flagged or re-cut again.
+  - Clip generation buttons now require at least one accepted/edited graph concept linked to the topic and show a per-topic blocked reason when missing.
 
 ### Data model
 - Initial SQL migration exists at `/pipeline/migrations/001_initial_schema.sql`.
@@ -182,6 +184,14 @@ Status values to use: `Not started`, `In progress`, `Automated tests passing / a
 - Added frontend regression coverage for reviewed-state accept button labels and disabled behavior across proposed/accepted/edited/dismissed states.
 - Phase 4 backend tests added for clean word/sentence boundary snapping, rejecting unknown concept tags, topic clip coverage without excessive gaps/overlaps, flag-to-recut supersession, clip API generate/flag/recut flow, and clip migration coverage.
 - Phase 4 frontend tests added for reviewed-topic clip generation gating and superseded-clip spot-check action disabling.
+- Added Phase 4 frontend regression coverage for the reviewed-linked-concept prerequisite after human testing hit a 400 on a topic without accepted/edited concept tags.
+- Verification passed after Phase 4 reviewed-concept prerequisite UI fix on 2026-07-12:
+  - `npm run lint`
+  - `npm run typecheck`
+  - `npm run test`
+  - `UV_CACHE_DIR=.uv-cache uv run ruff check .`
+  - `UV_CACHE_DIR=.uv-cache uv run mypy app`
+  - `UV_CACHE_DIR=.uv-cache uv run pytest`
 - Verification passed after Phase 4 clip extraction implementation on 2026-07-12:
   - `npm run lint`
   - `npm run typecheck`
