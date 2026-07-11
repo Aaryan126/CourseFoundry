@@ -88,6 +88,7 @@ Status values to use: `Not started`, `In progress`, `Automated tests passing / a
 - Direct media URLs are downloaded through the URL fetcher; YouTube URLs are handled through a `yt-dlp` fallback.
 - Pipeline container applies SQL migrations at startup before launching FastAPI.
 - 2026-07-11: Fixed browser ingestion failures found during human testing: pipeline now enables CORS for the local web origin, and Postgres JSONB writes use psycopg `Jsonb` adapters for video metadata and transcripts.
+- 2026-07-11: Fixed large lecture transcription failure found during human testing. OpenAI ASR adapter now uses ffmpeg to extract mono 16 kHz MP3 audio at 32 kbps, splits oversized audio below the transcription payload limit, transcribes chunks, and merges word timestamps with offsets.
 
 ### Frontend
 - Minimal Next.js app exists in `/web`.
@@ -111,6 +112,7 @@ Status values to use: `Not started`, `In progress`, `Automated tests passing / a
 - Pipeline has health endpoint, provider factory, and migration coverage tests.
 - Phase 1 pipeline tests cover upload endpoint processing with a fixture file and fake ASR, unsupported upload failure, upload job queued → processing → complete transitions, URL job failure path, and transcript persistence through the internal transcript contract.
 - Added regression coverage for browser CORS preflight to `POST /videos/url`.
+- Added regression coverage for ASR transcript timestamp offset/merge behavior used by chunked transcription.
 - Verification passed on 2026-07-11:
   - `npm run lint`
   - `npm run typecheck`
