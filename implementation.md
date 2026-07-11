@@ -6,8 +6,8 @@
 
 ## Current Phase
 
-**Active phase:** Phase 2 — Topic Segmentation + Editable Outline
-**Status:** Complete
+**Active phase:** Phase 3 — Concept & Prerequisite Graph + Graph Editor
+**Status:** In progress — planning
 **Last updated:** 2026-07-11
 
 ---
@@ -19,7 +19,7 @@
 | 0 — Scaffolding & architecture decisions | Complete | Yes | Yes | User confirmed Phase 0 human checklist passed on 2026-07-11. |
 | 1 — Video ingestion & transcription | Complete | Yes | Yes | User confirmed Phase 1 human checklist passed on 2026-07-11. |
 | 2 — Segmentation + editable outline | Complete | Yes | Yes | User confirmed Phase 2 human checklist; coverage-gap UX blocker fixed before completion. |
-| 3 — Concept graph + graph editor | Not started | — | — | |
+| 3 — Concept graph + graph editor | In progress | — | — | Planning started after Phase 2 completion; no Phase 3 code written yet. |
 | 4 — Clip extraction & tagging | Not started | — | — | |
 | 5 — Assessment generation + approval UI | Not started | — | — | |
 | 6 — Adaptive learning path engine | Not started | — | — | |
@@ -182,6 +182,6 @@ Status values to use: `Not started`, `In progress`, `Automated tests passing / a
 
 ## Immediate Next Steps
 
-1. Begin Phase 3 — Concept & Prerequisite Graph + Graph Editor.
-2. Before Phase 3 implementation, present the graph-building/editor plan and open questions.
-3. After plan approval, implement graph-building agent, graph review endpoints, visual editor, DAG validation, and tests.
+1. Present Phase 3 graph-building/editor plan and open questions before writing code.
+2. After plan approval, implement graph-building agent, graph review endpoints, visual editor, DAG validation, and tests.
+3. When Phase 3 automated tests pass, present the Phase 3 human test checklist from `plan.md`.
