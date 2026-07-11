@@ -37,6 +37,13 @@ class StoredUpload:
     content_type: str
 
 
+@dataclass(frozen=True)
+class VideoMedia:
+    source_kind: SourceKind
+    source_uri: str
+    content_type: str | None
+
+
 def transcript_to_json(transcript: Transcript) -> dict[str, object]:
     return {
         "text": transcript.text,

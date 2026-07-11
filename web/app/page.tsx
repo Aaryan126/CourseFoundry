@@ -21,6 +21,7 @@ import {
   isTopicReviewedForClipGeneration,
   topicClipGenerationBlockReason,
 } from "./clipReview";
+import { clipPreviewUrl } from "./clipPreview";
 import { acceptButtonDisabled, acceptButtonLabel } from "./reviewState";
 import { detectCoverageGaps } from "./topicCoverage";
 import { graphGenerationBlockedReason, reviewedTopicCount } from "./topicReview";
@@ -1216,6 +1217,21 @@ export default function HomePage() {
                 {clip.flag_note ? <p className="evidence">Flag: {clip.flag_note}</p> : null}
                 {clip.source_clip_id ? (
                   <p className="evidence">Re-cut from clip {clip.source_clip_id}</p>
+                ) : null}
+                {job.video_id ? (
+                  <video
+                    className="clipPreview"
+                    controls
+                    preload="metadata"
+                    src={clipPreviewUrl(pipelineBaseUrl, job.video_id, clip)}
+                    onTimeUpdate={(event) => {
+                      if (event.currentTarget.currentTime >= clip.end_seconds) {
+                        event.currentTarget.pause();
+                      }
+                    }}
+                  >
+                    <track kind="captions" />
+                  </video>
                 ) : null}
                 <textarea
                   aria-label={`Flag note for clip ${clip.id}`}

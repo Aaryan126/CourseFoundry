@@ -4,7 +4,7 @@ from uuid import UUID
 from fastapi import UploadFile
 
 from app.asr.base import ASRProvider
-from app.ingestion.models import IngestionJob, SourceKind, StoredUpload
+from app.ingestion.models import IngestionJob, SourceKind, StoredUpload, VideoMedia
 from app.ingestion.repository import IngestionRepository
 from app.ingestion.storage import LocalUploadStorage
 from app.ingestion.url_fetcher import DirectUrlFetcher
@@ -69,6 +69,9 @@ class IngestionService:
 
     async def get_video_transcript(self, video_id: UUID) -> dict[str, object] | None:
         return await self._repository.get_video_transcript(video_id)
+
+    async def get_video_media(self, video_id: UUID) -> VideoMedia | None:
+        return await self._repository.get_video_media(video_id)
 
     @staticmethod
     def _upload_storage_path(source_uri: str) -> Path:
