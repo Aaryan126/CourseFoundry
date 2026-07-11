@@ -1,3 +1,4 @@
+from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
@@ -280,6 +281,6 @@ def _topic_from_row(row: dict[str, Any]) -> Topic:
 
 
 def _float_from_row(value: object) -> float:
-    if isinstance(value, int | float | str):
+    if isinstance(value, int | float | str | Decimal):
         return float(value)
     raise TypeError(f"Expected numeric database value, got {type(value).__name__}")

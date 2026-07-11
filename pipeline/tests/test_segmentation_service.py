@@ -1,3 +1,4 @@
+from decimal import Decimal
 from uuid import uuid4
 
 import pytest
@@ -13,6 +14,7 @@ from app.segmentation.models import (
     TranscriptWord,
     VideoTranscript,
 )
+from app.segmentation.postgres_repository import _float_from_row
 from app.segmentation.service import SegmentationService, TopicValidationError, validate_proposals
 from tests.fakes import MemoryTopicRepository, StaticSegmentationAgent, segmentation_words
 
@@ -33,6 +35,10 @@ def test_validate_proposals_rejects_overlaps_and_large_gaps() -> None:
                 _proposal("Second", 620, 1200),
             )
         )
+
+
+def test_postgres_numeric_timestamps_parse_from_decimal() -> None:
+    assert _float_from_row(Decimal("12.345")) == 12.345
 
 
 @pytest.mark.anyio
