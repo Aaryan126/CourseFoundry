@@ -3,6 +3,7 @@ from uuid import UUID
 
 import psycopg
 from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
 
 from app.asr.base import Transcript
 from app.ingestion.models import IngestionJob, IngestionJobStatus, SourceKind, transcript_to_json
@@ -36,7 +37,7 @@ class PostgresIngestionRepository(IngestionRepository):
                         resolved_course_id,
                         source_kind.value,
                         source_uri,
-                        {"content_type": content_type} if content_type else {},
+                        Jsonb({"content_type": content_type} if content_type else {}),
                     ),
                 )
             ).fetchone()
@@ -74,7 +75,7 @@ class PostgresIngestionRepository(IngestionRepository):
                 set transcript = %s::jsonb
                 where id = (select video_id from ingestion_jobs where id = %s)
                 """,
-                (transcript_to_json(transcript), job_id),
+                (Jsonb(transcript_to_json(transcript)), job_id),
             )
             await conn.execute(
                 """

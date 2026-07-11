@@ -66,3 +66,19 @@ def test_upload_endpoint_rejects_unsupported_file_type(tmp_path: Path) -> None:
         assert "Unsupported upload content type" in response.json()["detail"]
     finally:
         app.dependency_overrides.clear()
+
+
+def test_url_ingest_allows_browser_cors_preflight() -> None:
+    client = TestClient(app)
+
+    response = client.options(
+        "/videos/url",
+        headers={
+            "Origin": "http://localhost:3000",
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "content-type",
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.headers["access-control-allow-origin"] == "http://localhost:3000"
