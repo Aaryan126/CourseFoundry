@@ -10,7 +10,8 @@ body {
 }
 
 button,
-input {
+input,
+textarea {
   font: inherit;
 }
 
@@ -27,10 +28,16 @@ button:disabled {
   opacity: 0.55;
 }
 
-input {
+input,
+textarea {
   border: 1px solid #b9b9b2;
   padding: 0.65rem;
   width: 100%;
+}
+
+textarea {
+  min-height: 5rem;
+  resize: vertical;
 }
 
 .shell {
@@ -83,4 +90,62 @@ dd {
 
 .message {
   color: #8a2d18;
+}
+
+.actions {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.topicList {
+  display: grid;
+  gap: 0.9rem;
+  margin-top: 1rem;
+}
+
+.topicCard {
+  border: 1px solid #d8d8d2;
+  border-radius: 8px;
+  display: grid;
+  gap: 0.65rem;
+  padding: 1rem;
+}
+
+.topicHeader {
+  align-items: center;
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.topicHeader span {
+  border: 1px solid #b9b9b2;
+  color: #62625d;
+  padding: 0.25rem 0.45rem;
+}
+
+.timeGrid {
+  display: grid;
+  gap: 0.6rem;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+}
+
+.evidence {
+  background: #f7f7f4;
+  border-left: 3px solid #62625d;
+  margin: 0;
+  padding: 0.65rem;
+}
+
+.boundary {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.manualTopic {
+  border-top: 1px solid #d8d8d2;
+  margin-top: 1rem;
+  padding-top: 1rem;
 }

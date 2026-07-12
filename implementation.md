@@ -6,7 +6,7 @@
 
 ## Current Phase
 
-**Active phase:** Phase 1 — Video Ingestion & Transcription
+**Active phase:** Phase 2 — Topic Segmentation + Editable Outline
 **Status:** Automated tests passing / awaiting human confirmation
 **Last updated:** 2026-07-11
 
@@ -17,8 +17,8 @@
 | Phase | Status | Automated tests passing | Human tests confirmed by user | Notes |
 |---|---|---|---|---|
 | 0 — Scaffolding & architecture decisions | Complete | Yes | Yes | User confirmed Phase 0 human checklist passed on 2026-07-11. |
-| 1 — Video ingestion & transcription | Automated tests passing / awaiting human confirmation | Yes | — | Buildable work complete; awaiting user confirmation of human test checklist. |
-| 2 — Segmentation + editable outline | Not started | — | — | |
+| 1 — Video ingestion & transcription | Complete | Yes | Yes | User confirmed Phase 1 human checklist passed on 2026-07-11. |
+| 2 — Segmentation + editable outline | Automated tests passing / awaiting human confirmation | Yes | — | Buildable Phase 2 work finished; awaiting user confirmation of human checklist. |
 | 3 — Concept graph + graph editor | Not started | — | — | |
 | 4 — Clip extraction & tagging | Not started | — | — | |
 | 5 — Assessment generation + approval UI | Not started | — | — | |
@@ -58,6 +58,7 @@ Status values to use: `Not started`, `In progress`, `Automated tests passing / a
 *(Carry forward anything from `prd.md` Section 12 that becomes concretely relevant, plus anything newly discovered during build.)*
 
 - 2026-07-11: `npm audit --audit-level=moderate` reports a moderate PostCSS advisory through the current Next.js dependency tree. Actual exposure: PostCSS is used by Next's build/CSS processing path and is not shipped as learner-facing browser code, so risk is primarily build-time unless untrusted CSS is processed; `npm audit fix --force` would install a breaking/downgraded Next version, so no automated fix was applied.
+- 2026-07-11: ASR occasionally produces intro/noise artifacts in transcript output, observed as repeated "GERRARD STREET" text at the start of a real lecture transcript. Tolerated for now; revisit if it affects segmentation quality in Phase 2 or becomes frequent across more source videos.
 
 ---
 
@@ -89,11 +90,25 @@ Status values to use: `Not started`, `In progress`, `Automated tests passing / a
 - Pipeline container applies SQL migrations at startup before launching FastAPI.
 - 2026-07-11: Fixed browser ingestion failures found during human testing: pipeline now enables CORS for the local web origin, and Postgres JSONB writes use psycopg `Jsonb` adapters for video metadata and transcripts.
 - 2026-07-11: Fixed large lecture transcription failure found during human testing. OpenAI ASR adapter now uses ffmpeg to extract mono 16 kHz MP3 audio at 32 kbps, splits oversized audio below the transcription payload limit, transcribes chunks, and merges word timestamps with offsets.
+- Phase 2 segmentation backend now exists:
+  - `SegmentationAgent` abstraction exists with an OpenAI GPT-5.4 adapter for production and a deterministic local heuristic adapter for tests/local fallback.
+  - Segmentation prompt explicitly instructs the model to ignore obvious ASR intro/noise artifacts such as repeated venue names unless pedagogically meaningful.
+  - Topic service validates proposed ranges for positive duration, overlaps, and large gaps before persisting.
+  - Topic review endpoints exist:
+    - `POST /videos/{video_id}/segment` proposes and persists AI topics for a completed transcript.
+    - `GET /videos/{video_id}/topics` lists active topics.
+    - `POST /videos/{video_id}/topics` adds an instructor-authored topic.
+    - `PATCH /videos/topics/{topic_id}` saves a manual instructor edit.
+    - `POST /videos/topics/{topic_id}/accept` marks a topic accepted.
+    - `POST /videos/topics/{topic_id}/dismiss` dismisses a topic without deleting its trace.
+    - `POST /videos/topics/merge` merges adjacent topics as an instructor revision.
+    - `POST /videos/topics/{topic_id}/split` splits a topic into two instructor revisions.
 
 ### Frontend
 - Minimal Next.js app exists in `/web`.
 - Health endpoint exists at `GET /api/health`, returning the shared health response schema.
 - Homepage now provides a Phase 1 instructor ingestion UI: file upload, direct/YouTube URL submission, job refresh, status display, and transcript display after completion.
+- Homepage now includes the Phase 2 editable topic outline UI once a transcript is available: generate outline, refresh topics, inline title/summary/time edits, Accept AI suggestion, Edit manually, Dismiss, Split, Merge next, boundary slider re-timing, and manual topic add form.
 
 ### Data model
 - Initial SQL migration exists at `/pipeline/migrations/001_initial_schema.sql`.
@@ -102,9 +117,10 @@ Status values to use: `Not started`, `In progress`, `Automated tests passing / a
 - AI-generated vs. instructor-edited fields are represented with `ai_proposal`, `instructor_revision`, and `approved_at` columns on relevant reviewable artifacts.
 - Concept graph is modeled with Postgres adjacency table `concept_edges`.
 - Phase 1 transcription state is tracked in `ingestion_jobs`; completed transcripts are persisted on `videos.transcript`.
+- Phase 2 topic review state is tracked on `topics.review_status` (`proposed`, `accepted`, `edited`, `dismissed`) plus `dismissed_at` and `updated_at`, while preserving `ai_proposal` separately from `instructor_revision`.
 
 ### AI agents implemented
-- None yet. Target agents (per `plan.md`): segmentation, clip extraction, concept-graph building, assessment generation, dashboard signal diagnosis. All LLM-powered agents should use OpenAI GPT-5.4 unless a later recorded architecture decision changes this.
+- Segmentation agent exists. Production provider is OpenAI GPT-5.4 through a provider abstraction; deterministic local heuristic provider exists for tests/local development. Remaining target agents (per `plan.md`): clip extraction, concept-graph building, assessment generation, dashboard signal diagnosis. All LLM-powered agents should use OpenAI GPT-5.4 unless a later recorded architecture decision changes this.
 
 ### Test coverage
 - Shared package has a schema unit test.
@@ -113,6 +129,17 @@ Status values to use: `Not started`, `In progress`, `Automated tests passing / a
 - Phase 1 pipeline tests cover upload endpoint processing with a fixture file and fake ASR, unsupported upload failure, upload job queued → processing → complete transitions, URL job failure path, and transcript persistence through the internal transcript contract.
 - Added regression coverage for browser CORS preflight to `POST /videos/url`.
 - Added regression coverage for ASR transcript timestamp offset/merge behavior used by chunked transcription.
+- Phase 2 tests added for topic range validation, repeated-intro ASR artifact filtering, fixture segmentation target duration, merge/split instructor revisions, topic edit traceability, and topic review API accept/edit/dismiss flow.
+- Verification passed on 2026-07-11:
+  - `npm run lint`
+  - `npm run typecheck`
+  - `npm run test`
+  - `UV_CACHE_DIR=.uv-cache uv run ruff check .`
+  - `UV_CACHE_DIR=.uv-cache uv run mypy app`
+  - `UV_CACHE_DIR=.uv-cache uv run pytest`
+  - `docker compose up --build -d`
+  - `docker compose ps` showed Postgres, pipeline, and web healthy.
+  - `npm run test:health` returned `web: ok` and `pipeline: ok`.
 - Verification passed on 2026-07-11:
   - `npm run lint`
   - `npm run typecheck`
@@ -128,6 +155,6 @@ Status values to use: `Not started`, `In progress`, `Automated tests passing / a
 
 ## Immediate Next Steps
 
-1. User runs the Phase 1 human test checklist from `plan.md`.
-2. If the checklist passes, update Phase 1 status to `Complete`.
-3. Begin Phase 2: topic segmentation and editable outline.
+1. User runs the Phase 2 human test checklist from `plan.md`.
+2. If user confirms the human checklist passes, mark Phase 2 Complete.
+3. After Phase 2 completion, move to Phase 3 concept graph + graph editor.

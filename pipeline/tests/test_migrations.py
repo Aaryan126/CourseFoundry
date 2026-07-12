@@ -3,6 +3,9 @@ from pathlib import Path
 
 def test_initial_migration_contains_prd_phase_zero_entities() -> None:
     migration = Path("migrations/001_initial_schema.sql").read_text(encoding="utf-8")
+    topic_review_migration = Path("migrations/003_topic_review_status.sql").read_text(
+        encoding="utf-8"
+    )
 
     for table_name in [
         "users",
@@ -31,3 +34,5 @@ def test_initial_migration_contains_prd_phase_zero_entities() -> None:
     assert "concept_edges_no_self_loop" in migration
     assert "ai_proposal jsonb" in migration
     assert "instructor_revision jsonb" in migration
+    assert "topics_review_status" in topic_review_migration
+    assert "review_status" in topic_review_migration
