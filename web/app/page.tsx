@@ -1,6 +1,7 @@
 "use client";
 
 import { FormEvent, useState } from "react";
+import { detectCoverageGaps } from "./topicCoverage";
 
 type Job = {
   id: string;
@@ -56,6 +57,12 @@ export default function HomePage() {
   const [message, setMessage] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSegmenting, setIsSegmenting] = useState(false);
+  const sourceStartSeconds = transcript ? transcriptStartSeconds(transcript) : 0;
+  const sourceEndSeconds = transcript ? transcriptEndSeconds(transcript) : 0;
+  const coverageGaps =
+    transcript && topics.length > 0
+      ? detectCoverageGaps(topics, sourceStartSeconds, sourceEndSeconds)
+      : [];
 
   async function uploadFile(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -386,6 +393,21 @@ export default function HomePage() {
             </div>
           </div>
 
+          {coverageGaps.length > 0 ? (
+            <div className="coverageWarning" role="alert">
+              <strong>Unassigned source video ranges</strong>
+              <ul>
+                {coverageGaps.map((gap) => (
+                  <li key={`${gap.start_seconds}-${gap.end_seconds}`}>
+                    {formatDuration(gap.duration_seconds)} of source video not currently assigned
+                    to any active topic ({formatTime(gap.start_seconds)} -{" "}
+                    {formatTime(gap.end_seconds)}).
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+
           <div className="topicList">
             {topics.map((topic, index) => {
               const draft = topicDrafts[topic.id] ?? topicToDraft(topic);
@@ -589,4 +611,20 @@ function formatTime(seconds: number) {
   const minutes = Math.floor(rounded / 60);
   const remainingSeconds = rounded % 60;
   return `${minutes}:${remainingSeconds.toString().padStart(2, "0")}`;
+}
+
+function formatDuration(seconds: number) {
+  const rounded = Math.max(0, Math.round(seconds));
+  const minutes = Math.floor(rounded / 60);
+  const remainingSeconds = rounded % 60;
+  if (minutes === 0) return `${remainingSeconds}s`;
+  return `${minutes}:${remainingSeconds.toString().padStart(2, "0")}`;
+}
+
+function transcriptStartSeconds(transcript: Transcript) {
+  return transcript.words[0]?.start_seconds ?? 0;
+}
+
+function transcriptEndSeconds(transcript: Transcript) {
+  return transcript.words.at(-1)?.end_seconds ?? 0;
 }
