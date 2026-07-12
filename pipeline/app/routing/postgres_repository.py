@@ -9,6 +9,7 @@ from app.routing.models import (
     AdvancementMode,
     AttemptContext,
     AttemptSubmission,
+    LearnerConceptProgress,
     LearnerMastery,
     MasteryState,
     RouteableClip,
@@ -307,6 +308,42 @@ class PostgresRoutingRepository(RoutingRepository):
                 (learner_id, course_id),
             )
             return learner_id
+
+    async def learner_progress(
+        self,
+        learner_id: UUID,
+        course_id: UUID,
+    ) -> tuple[LearnerConceptProgress, ...]:
+        async with await psycopg.AsyncConnection.connect(
+            self._database_url,
+            row_factory=dict_row,
+        ) as conn:
+            rows = await (
+                await conn.execute(
+                    """
+                    select c.id, c.name, coalesce(m.state, 'not_started') as state,
+                           min(tc.topic_id::text) as topic_id
+                    from concepts c
+                    left join learner_concept_mastery m
+                      on m.concept_id = c.id and m.learner_id = %s
+                    left join topic_concepts tc on tc.concept_id = c.id
+                    where c.course_id = %s
+                      and c.review_status in ('accepted', 'edited')
+                    group by c.id, c.name, m.state
+                    order by c.name
+                    """,
+                    (learner_id, course_id),
+                )
+            ).fetchall()
+            return tuple(
+                LearnerConceptProgress(
+                    concept_id=UUID(str(row["id"])),
+                    name=str(row["name"]),
+                    state=MasteryState(str(row["state"])),
+                    topic_id=UUID(str(row["topic_id"])) if row["topic_id"] else None,
+                )
+                for row in rows
+            )
 
     async def _primary_topic_concept(
         self,

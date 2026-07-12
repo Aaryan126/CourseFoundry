@@ -47,6 +47,14 @@ class RouteableConcept:
 
 
 @dataclass(frozen=True)
+class LearnerConceptProgress:
+    concept_id: UUID
+    name: str
+    state: MasteryState
+    topic_id: UUID | None
+
+
+@dataclass(frozen=True)
 class RouteableClip:
     id: UUID
     topic_id: UUID

@@ -28,6 +28,12 @@ import {
   topicClipGenerationBlockReason,
 } from "./clipReview";
 import { clipPreviewUrl } from "./clipPreview";
+import {
+  clipForRoute,
+  masterySummary,
+  routeTone,
+  type LearnerProgress,
+} from "./learnerExperience";
 import { acceptButtonDisabled, acceptButtonLabel } from "./reviewState";
 import {
   defaultRoutingPolicyDraft,
@@ -159,6 +165,8 @@ export default function HomePage() {
   const [policyDrafts, setPolicyDrafts] = useState<Record<string, RoutingPolicyDraft>>({});
   const [demoLearnerId, setDemoLearnerId] = useState<string | null>(null);
   const [routeDecision, setRouteDecision] = useState<RouteDecision | null>(null);
+  const [learnerProgress, setLearnerProgress] = useState<LearnerProgress[]>([]);
+  const [activeLearnerTopicId, setActiveLearnerTopicId] = useState<string | null>(null);
   const [conceptDrafts, setConceptDrafts] = useState<Record<string, ConceptDraft>>({});
   const [mergeSourceId, setMergeSourceId] = useState("");
   const [mergeTargetId, setMergeTargetId] = useState("");
@@ -203,6 +211,20 @@ export default function HomePage() {
         label: edge.status,
       }))
     : [];
+  const learnerQuestions = questions.filter(
+    (question) => question.review_status === "accepted" || question.review_status === "edited",
+  );
+  const activeLearnerQuestion =
+    learnerQuestions.find((question) => question.topic_id === activeLearnerTopicId) ??
+    learnerQuestions[0] ??
+    null;
+  const activeLearnerTopic =
+    topics.find((topic) => topic.id === activeLearnerQuestion?.topic_id) ?? null;
+  const activeLearnerClip = clipForRoute(
+    clips,
+    routeDecision,
+    activeLearnerTopic?.id ?? null,
+  );
 
   async function uploadFile(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -220,6 +242,8 @@ export default function HomePage() {
     setRoutingPolicies([]);
     setDemoLearnerId(null);
     setRouteDecision(null);
+    setLearnerProgress([]);
+    setActiveLearnerTopicId(null);
     const formData = new FormData();
     formData.append("file", selectedFile);
     await createJob(`${pipelineBaseUrl}/videos/upload`, {
@@ -240,6 +264,8 @@ export default function HomePage() {
     setRoutingPolicies([]);
     setDemoLearnerId(null);
     setRouteDecision(null);
+    setLearnerProgress([]);
+    setActiveLearnerTopicId(null);
     await createJob(`${pipelineBaseUrl}/videos/url`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -845,6 +871,7 @@ export default function HomePage() {
     const body = (await response.json()) as { learner_id: string };
     setDemoLearnerId(body.learner_id);
     setRouteDecision(null);
+    await loadLearnerProgress(body.learner_id);
   }
 
   async function submitLearnerAttempt(
@@ -877,6 +904,19 @@ export default function HomePage() {
       return;
     }
     setRouteDecision((await response.json()) as RouteDecision);
+    await loadLearnerProgress(demoLearnerId);
+  }
+
+  async function loadLearnerProgress(learnerId: string) {
+    if (!job?.course_id) return;
+    const response = await fetch(
+      `${pipelineBaseUrl}/learners/${learnerId}/courses/${job.course_id}/progress`,
+    );
+    if (!response.ok) {
+      setMessage(`Learner progress refresh failed with ${response.status}.`);
+      return;
+    }
+    setLearnerProgress((await response.json()) as LearnerProgress[]);
   }
 
   function setRoutingPoliciesState(nextPolicies: RoutingPolicy[]) {
@@ -1908,6 +1948,147 @@ export default function HomePage() {
                   </article>
                 );
               })}
+          </div>
+        </section>
+      ) : null}
+
+      {learnerQuestions.length > 0 ? (
+        <section className="panel learnerExperience" aria-labelledby="learner-experience-title">
+          <div className="jobHeader">
+            <h2 id="learner-experience-title">Learner Experience</h2>
+            <button type="button" onClick={createDemoLearner}>
+              {demoLearnerId ? "Restart as new learner" : "Start course"}
+            </button>
+          </div>
+
+          <div className="learnerGrid">
+            <section aria-labelledby="learner-player-title" className="learnerMain">
+              <h3 id="learner-player-title">
+                {activeLearnerTopic?.title ?? "Choose a topic"}
+              </h3>
+
+              {routeDecision ? (
+                <div
+                  aria-live="polite"
+                  className={`routeMessage ${routeTone(routeDecision.action)}`}
+                  role="status"
+                >
+                  <strong>Why this is next</strong>
+                  <p>{routeDecision.why}</p>
+                  {routeDecision.action === "flag_instructor" ? (
+                    <p>
+                      You are not being sent through the same loop again. The instructor
+                      has been flagged to review this concept.
+                    </p>
+                  ) : null}
+                </div>
+              ) : (
+                <p className="evidence">
+                  Start the course, watch the current clip, then answer the check-in.
+                </p>
+              )}
+
+              {activeLearnerClip && job?.video_id ? (
+                <video
+                  aria-label={`Current learning clip for ${activeLearnerTopic?.title ?? "this topic"}`}
+                  className="clipPreview"
+                  controls
+                  preload="metadata"
+                  src={clipPreviewUrl(pipelineBaseUrl, job.video_id, activeLearnerClip)}
+                  onTimeUpdate={(event) => {
+                    if (event.currentTarget.currentTime >= activeLearnerClip.end_seconds) {
+                      event.currentTarget.pause();
+                    }
+                  }}
+                >
+                  <track kind="captions" />
+                </video>
+              ) : (
+                <p className="message">No active learner clip is available for this topic.</p>
+              )}
+
+              {activeLearnerQuestion ? (
+                <form
+                  className="learnerQuestion"
+                  onSubmit={(event) => event.preventDefault()}
+                >
+                  <h3>Comprehension Check</h3>
+                  <p>{activeLearnerQuestion.body}</p>
+                  <fieldset>
+                    <legend>{activeLearnerQuestion.confidence_prompt}</legend>
+                    <div className="actions" role="group" aria-label="Answer outcomes">
+                      <button
+                        disabled={!demoLearnerId}
+                        type="button"
+                        onClick={() => submitLearnerAttempt(activeLearnerQuestion.id, true, 4)}
+                      >
+                        I got it and feel confident
+                      </button>
+                      <button
+                        disabled={!demoLearnerId}
+                        type="button"
+                        onClick={() => submitLearnerAttempt(activeLearnerQuestion.id, true, 2)}
+                      >
+                        I got it but feel unsure
+                      </button>
+                      <button
+                        disabled={!demoLearnerId}
+                        type="button"
+                        onClick={() =>
+                          submitLearnerAttempt(
+                            activeLearnerQuestion.id,
+                            false,
+                            1,
+                            activeLearnerQuestion.remediation_rules[0]?.wrong_answer_pattern ??
+                              "incorrect",
+                          )
+                        }
+                      >
+                        I missed this
+                      </button>
+                    </div>
+                  </fieldset>
+                </form>
+              ) : null}
+            </section>
+
+            <aside aria-labelledby="mastery-map-title" className="masteryMap">
+              <h3 id="mastery-map-title">Mastery Map</h3>
+              <p>{masterySummary(learnerProgress)}</p>
+              <div className="progressList">
+                {learnerProgress.map((item) => (
+                  <button
+                    className={`progressItem ${item.state}`}
+                    key={item.concept_id}
+                    type="button"
+                    onClick={() => setActiveLearnerTopicId(item.topic_id)}
+                  >
+                    <span>{item.name}</span>
+                    <strong>{item.state.replaceAll("_", " ")}</strong>
+                  </button>
+                ))}
+              </div>
+
+              <h3>Topics</h3>
+              <div className="progressList" role="list" aria-label="Learner topic navigation">
+                {topics
+                  .filter((topic) => topic.review_status === "accepted" || topic.review_status === "edited")
+                  .map((topic) => (
+                    <button
+                      aria-current={topic.id === activeLearnerTopic?.id ? "true" : undefined}
+                      className="progressItem"
+                      key={topic.id}
+                      type="button"
+                      onClick={() => setActiveLearnerTopicId(topic.id)}
+                    >
+                      <span>{topic.title}</span>
+                      <strong>
+                        {formatTime(topic.start_seconds)} - {formatTime(topic.end_seconds)}
+                      </strong>
+                    </button>
+                  ))}
+              </div>
+            </aside>
           </div>
         </section>
       ) : null}

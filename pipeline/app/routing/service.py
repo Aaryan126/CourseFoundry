@@ -2,6 +2,7 @@ from uuid import UUID
 
 from app.routing.models import (
     AttemptSubmission,
+    LearnerConceptProgress,
     RouteAction,
     RouteDecision,
     RoutingPolicy,
@@ -81,6 +82,13 @@ class RoutingService:
 
     async def create_demo_learner(self, course_id: UUID) -> UUID:
         return await self._repository.create_demo_learner(course_id)
+
+    async def learner_progress(
+        self,
+        learner_id: UUID,
+        course_id: UUID,
+    ) -> tuple[LearnerConceptProgress, ...]:
+        return await self._repository.learner_progress(learner_id, course_id)
 
 
 def validate_policy(policy: RoutingPolicy) -> None:

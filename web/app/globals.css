@@ -260,8 +260,74 @@ dd {
   opacity: 0.7;
 }
 
+.learnerGrid {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: minmax(0, 1.4fr) minmax(280px, 0.6fr);
+}
+
+.learnerMain,
+.masteryMap,
+.learnerQuestion {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.routeMessage {
+  border: 1px solid #d8d8d2;
+  border-left-width: 4px;
+  padding: 0.85rem;
+}
+
+.routeMessage.advance {
+  border-left-color: #246b45;
+}
+
+.routeMessage.support {
+  border-left-color: #c6942f;
+}
+
+.routeMessage.attention {
+  border-left-color: #8a2d18;
+}
+
+fieldset {
+  border: 1px solid #d8d8d2;
+  display: grid;
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0.85rem;
+}
+
+.progressList {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.progressItem {
+  align-items: center;
+  background: #ffffff;
+  color: #191919;
+  display: flex;
+  justify-content: space-between;
+  text-align: left;
+}
+
+.progressItem.mastered {
+  border-color: #246b45;
+}
+
+.progressItem.practiced {
+  border-color: #c6942f;
+}
+
+.progressItem.struggling {
+  border-color: #8a2d18;
+}
+
 @media (max-width: 900px) {
-  .graphEditor {
+  .graphEditor,
+  .learnerGrid {
     grid-template-columns: 1fr;
   }
 }

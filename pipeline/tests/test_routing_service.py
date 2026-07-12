@@ -5,6 +5,7 @@ import pytest
 from app.routing.models import (
     AttemptContext,
     AttemptSubmission,
+    LearnerConceptProgress,
     LearnerMastery,
     MasteryState,
     RouteableClip,
@@ -90,6 +91,25 @@ async def test_stuck_loop_creates_instructor_visible_signal() -> None:
     assert decision.action == RouteAction.FLAG_INSTRUCTOR
     assert decision.dashboard_signal_id in repo.signals
     assert repo.mastery[repo.current_concept_id].state == MasteryState.STRUGGLING
+
+
+@pytest.mark.anyio
+async def test_learner_progress_returns_persisted_mastery_map() -> None:
+    repo = MemoryRoutingRepository()
+    service = RoutingService(repo)
+    await service.submit_attempt(
+        _submission(
+            learner_id=repo.learner_id,
+            question_id=repo.question_id,
+            correctness=True,
+            confidence=4,
+        ),
+    )
+
+    progress = await service.learner_progress(repo.learner_id, repo.course_id)
+
+    assert progress[0].concept_id == repo.current_concept_id
+    assert progress[0].state == MasteryState.MASTERED
 
 
 class MemoryRoutingRepository(RoutingRepository):
@@ -223,6 +243,23 @@ class MemoryRoutingRepository(RoutingRepository):
         assert course_id == self.course_id
         self.learner_id = uuid4()
         return self.learner_id
+
+    async def learner_progress(
+        self,
+        learner_id: UUID,
+        course_id: UUID,
+    ) -> tuple[LearnerConceptProgress, ...]:
+        assert learner_id == self.learner_id
+        assert course_id == self.course_id
+        return tuple(
+            LearnerConceptProgress(
+                concept_id=concept_id,
+                name="Current" if concept_id == self.current_concept_id else "Next",
+                state=mastery.state,
+                topic_id=self.topic_id,
+            )
+            for concept_id, mastery in self.mastery.items()
+        )
 
 
 def _submission(

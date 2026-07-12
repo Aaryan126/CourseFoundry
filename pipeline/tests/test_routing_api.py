@@ -52,6 +52,12 @@ async def test_routing_api_attempt_and_policy_flow() -> None:
             assert attempt_response.status_code == 200
             assert attempt_response.json()["action"] == "advance"
             assert attempt_response.json()["target_concept_id"] == str(repository.next_concept_id)
+
+            progress = await client.get(
+                f"/learners/{learner_id}/courses/{repository.course_id}/progress",
+            )
+            assert progress.status_code == 200
+            assert progress.json()[0]["state"] == "mastered"
     finally:
         app.dependency_overrides.clear()
 

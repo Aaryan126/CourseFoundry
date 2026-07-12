@@ -47,6 +47,13 @@ class DemoLearnerResponse(BaseModel):
     learner_id: UUID
 
 
+class LearnerConceptProgressResponse(BaseModel):
+    concept_id: UUID
+    name: str
+    state: str
+    topic_id: UUID | None
+
+
 @router.post(
     "/learners/{learner_id}/questions/{question_id}/attempt",
     response_model=RouteDecisionResponse,
@@ -94,6 +101,27 @@ async def create_demo_learner(
     service: RoutingServiceDependency,
 ) -> DemoLearnerResponse:
     return DemoLearnerResponse(learner_id=await service.create_demo_learner(course_id))
+
+
+@router.get(
+    "/learners/{learner_id}/courses/{course_id}/progress",
+    response_model=list[LearnerConceptProgressResponse],
+)
+async def learner_progress(
+    learner_id: UUID,
+    course_id: UUID,
+    service: RoutingServiceDependency,
+) -> list[LearnerConceptProgressResponse]:
+    progress = await service.learner_progress(learner_id, course_id)
+    return [
+        LearnerConceptProgressResponse(
+            concept_id=item.concept_id,
+            name=item.name,
+            state=item.state.value,
+            topic_id=item.topic_id,
+        )
+        for item in progress
+    ]
 
 
 @router.put(

@@ -4,6 +4,7 @@ from uuid import UUID
 from app.routing.models import (
     AttemptContext,
     AttemptSubmission,
+    LearnerConceptProgress,
     LearnerMastery,
     RouteableClip,
     RouteableConcept,
@@ -69,4 +70,12 @@ class RoutingRepository(ABC):
 
     @abstractmethod
     async def create_demo_learner(self, course_id: UUID) -> UUID:
+        raise NotImplementedError
+
+    @abstractmethod
+    async def learner_progress(
+        self,
+        learner_id: UUID,
+        course_id: UUID,
+    ) -> tuple[LearnerConceptProgress, ...]:
         raise NotImplementedError
