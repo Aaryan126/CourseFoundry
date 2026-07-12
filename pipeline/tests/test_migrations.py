@@ -1,0 +1,27 @@
+from pathlib import Path
+
+
+def test_initial_migration_contains_prd_phase_zero_entities() -> None:
+    migration = Path("migrations/001_initial_schema.sql").read_text(encoding="utf-8")
+
+    for table_name in [
+        "users",
+        "courses",
+        "videos",
+        "topics",
+        "concepts",
+        "concept_edges",
+        "clips",
+        "questions",
+        "remediation_rules",
+        "enrollments",
+        "learner_concept_mastery",
+        "attempts",
+        "dashboard_signals",
+        "routing_policies",
+    ]:
+        assert f"create table {table_name}" in migration
+
+    assert "concept_edges_no_self_loop" in migration
+    assert "ai_proposal jsonb" in migration
+    assert "instructor_revision jsonb" in migration
