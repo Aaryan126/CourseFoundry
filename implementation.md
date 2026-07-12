@@ -60,6 +60,7 @@ Status values to use: `Not started`, `In progress`, `Automated tests passing / a
 - 2026-07-11: `npm audit --audit-level=moderate` reports a moderate PostCSS advisory through the current Next.js dependency tree. Actual exposure: PostCSS is used by Next's build/CSS processing path and is not shipped as learner-facing browser code, so risk is primarily build-time unless untrusted CSS is processed; `npm audit fix --force` would install a breaking/downgraded Next version, so no automated fix was applied.
 - 2026-07-11: ASR occasionally produces intro/noise artifacts in transcript output, observed as repeated "GERRARD STREET" text at the start of a real lecture transcript. Tolerated for now; revisit if it affects segmentation quality in Phase 2 or becomes frequent across more source videos.
 - 2026-07-11: Human Phase 2 testing found a segmentation endpoint 500 because Postgres `numeric` topic time columns are returned as Python `Decimal` values and the row parser rejected them. Fixed the parser to accept `Decimal` and added regression coverage; keep watching this path during the next human checklist retry.
+- 2026-07-11: Phase 2 human retry showed edit controls persist as designed, including accepted, edited, split, and dismissed states. Dismiss intentionally removes a topic from the active outline while preserving its database row; watch in later phases that downstream processing clearly excludes dismissed topics and does not treat active outline gaps as accidental data loss.
 
 ---
 
@@ -132,6 +133,7 @@ Status values to use: `Not started`, `In progress`, `Automated tests passing / a
 - Added regression coverage for ASR transcript timestamp offset/merge behavior used by chunked transcription.
 - Phase 2 tests added for topic range validation, repeated-intro ASR artifact filtering, fixture segmentation target duration, merge/split instructor revisions, topic edit traceability, and topic review API accept/edit/dismiss flow.
 - Added regression coverage for Postgres `numeric`/Python `Decimal` topic timestamp parsing after human testing found a segmentation response crash.
+- Manual retry evidence on 2026-07-11: real lecture segmentation returned 7 active topics after instructor actions, with persisted states `proposed`, `accepted`, `edited`, and `dismissed`; dismissed source topics remained in the database for traceability.
 - Verification passed on 2026-07-11:
   - `npm run lint`
   - `npm run typecheck`
@@ -167,6 +169,6 @@ Status values to use: `Not started`, `In progress`, `Automated tests passing / a
 
 ## Immediate Next Steps
 
-1. User retries Phase 2 human test checklist from `plan.md`, starting with Generate Outline on the real lecture that previously hit the Decimal parsing failure.
+1. Await explicit user confirmation that the Phase 2 human checklist passes after the successful retry.
 2. If user confirms the human checklist passes, mark Phase 2 Complete.
 3. After Phase 2 completion, move to Phase 3 concept graph + graph editor.
