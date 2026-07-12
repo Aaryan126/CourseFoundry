@@ -1,5 +1,12 @@
 from uuid import UUID
 
+from app.audit.models import AuditEventCreate
+from app.audit.service import (
+    AuditService,
+    instructor_note_from_state,
+    rationale_from_state,
+    snapshot,
+)
 from app.segmentation.agent import SegmentationAgent
 from app.segmentation.models import Topic, TopicEdit, TopicProposal, TopicReviewStatus
 from app.segmentation.repository import TopicRepository
@@ -12,9 +19,15 @@ class TopicValidationError(ValueError):
 
 
 class SegmentationService:
-    def __init__(self, repository: TopicRepository, agent: SegmentationAgent) -> None:
+    def __init__(
+        self,
+        repository: TopicRepository,
+        agent: SegmentationAgent,
+        audit_service: AuditService | None = None,
+    ) -> None:
         self._repository = repository
         self._agent = agent
+        self._audit_service = audit_service
 
     async def propose_topics(self, video_id: UUID) -> tuple[Topic, ...]:
         transcript = await self._repository.get_video_transcript(video_id)
@@ -22,31 +35,48 @@ class SegmentationService:
             raise TopicValidationError("Transcript not found for this video.")
         proposals = await self._agent.propose_topics(transcript)
         validate_proposals(proposals)
-        return await self._repository.replace_ai_proposals(
+        topics = await self._repository.replace_ai_proposals(
             video_id,
             transcript.course_id,
             proposals,
         )
+        for topic in topics:
+            await self._audit(topic, None, topic, "propose", "ai")
+        return topics
 
     async def list_topics(self, video_id: UUID) -> tuple[Topic, ...]:
         return await self._repository.list_topics(video_id)
 
     async def edit_topic(self, topic_id: UUID, edit: TopicEdit) -> Topic | None:
         validate_edit(edit)
-        return await self._repository.edit_topic(topic_id, edit)
+        previous = await self._repository.get_topic(topic_id)
+        topic = await self._repository.edit_topic(topic_id, edit)
+        if topic is not None:
+            await self._audit(topic, previous, topic, edit.action, "instructor")
+        return topic
 
     async def accept_topic(self, topic_id: UUID) -> Topic | None:
-        return await self._repository.accept_topic(topic_id)
+        previous = await self._repository.get_topic(topic_id)
+        topic = await self._repository.accept_topic(topic_id)
+        if topic is not None:
+            await self._audit(topic, previous, topic, "accept", "instructor")
+        return topic
 
     async def dismiss_topic(self, topic_id: UUID) -> Topic | None:
-        return await self._repository.dismiss_topic(topic_id)
+        previous = await self._repository.get_topic(topic_id)
+        topic = await self._repository.dismiss_topic(topic_id)
+        if topic is not None:
+            await self._audit(topic, previous, topic, "dismiss", "instructor")
+        return topic
 
     async def add_manual_topic(self, video_id: UUID, edit: TopicEdit) -> Topic:
         transcript = await self._repository.get_video_transcript(video_id)
         if transcript is None:
             raise TopicValidationError("Transcript not found for this video.")
         validate_edit(edit)
-        return await self._repository.add_manual_topic(video_id, transcript.course_id, edit)
+        topic = await self._repository.add_manual_topic(video_id, transcript.course_id, edit)
+        await self._audit(topic, None, topic, edit.action, "instructor")
+        return topic
 
     async def merge_topics(self, first_topic_id: UUID, second_topic_id: UUID) -> Topic | None:
         first = await _find_topic(self._repository, first_topic_id)
@@ -105,6 +135,32 @@ class SegmentationService:
         )
         await self.dismiss_topic(topic.id)
         return (first, second)
+
+    async def _audit(
+        self,
+        topic: Topic,
+        previous: Topic | None,
+        new: Topic,
+        action: str,
+        source: str,
+    ) -> None:
+        if self._audit_service is None:
+            return
+        previous_state = snapshot(previous)
+        new_state = snapshot(new)
+        await self._audit_service.record(
+            AuditEventCreate(
+                course_id=topic.course_id,
+                artifact_type="topic",
+                artifact_id=topic.id,
+                action=action,
+                source=source,
+                previous_state=previous_state,
+                new_state=new_state,
+                ai_rationale=rationale_from_state(new_state or previous_state),
+                instructor_note=instructor_note_from_state(new_state),
+            ),
+        )
 
 
 def validate_edit(edit: TopicEdit) -> None:

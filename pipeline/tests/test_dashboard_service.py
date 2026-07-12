@@ -202,6 +202,9 @@ class MemoryDashboardRepository(DashboardRepository):
             "mastered" if override.action == "skip_ahead" else "struggling"
         )
 
+    async def course_id_for_concept(self, concept_id: UUID) -> UUID | None:
+        return self.course_id if concept_id == self.concept_id else None
+
     def make_signal(
         self,
         related_entity_id: UUID | None = None,

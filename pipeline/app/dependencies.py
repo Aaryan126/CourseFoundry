@@ -4,6 +4,8 @@ from app.asr.factory import build_asr_provider
 from app.assessments.factory import build_assessment_agent
 from app.assessments.postgres_repository import PostgresAssessmentRepository
 from app.assessments.service import AssessmentService
+from app.audit.postgres_repository import PostgresAuditRepository
+from app.audit.service import AuditService
 from app.clips.factory import build_clip_extraction_agent
 from app.clips.postgres_repository import PostgresClipRepository
 from app.clips.service import ClipService
@@ -52,6 +54,7 @@ def build_segmentation_service(settings: Settings) -> SegmentationService:
     return SegmentationService(
         repository=PostgresTopicRepository(settings.database_url),
         agent=build_segmentation_agent(settings),
+        audit_service=build_audit_service(settings),
     )
 
 
@@ -65,6 +68,7 @@ def build_concept_graph_service(settings: Settings) -> ConceptGraphService:
     return ConceptGraphService(
         repository=PostgresConceptGraphRepository(settings.database_url),
         agent=build_concept_graph_agent(settings),
+        audit_service=build_audit_service(settings),
     )
 
 
@@ -78,6 +82,7 @@ def build_clip_service(settings: Settings) -> ClipService:
     return ClipService(
         repository=PostgresClipRepository(settings.database_url),
         agent=build_clip_extraction_agent(settings),
+        audit_service=build_audit_service(settings),
     )
 
 
@@ -91,6 +96,7 @@ def build_assessment_service(settings: Settings) -> AssessmentService:
     return AssessmentService(
         repository=PostgresAssessmentRepository(settings.database_url),
         agent=build_assessment_agent(settings),
+        audit_service=build_audit_service(settings),
     )
 
 
@@ -111,4 +117,17 @@ def get_dashboard_service() -> DashboardService:
 
 
 def build_dashboard_service(settings: Settings) -> DashboardService:
-    return DashboardService(repository=PostgresDashboardRepository(settings.database_url))
+    return DashboardService(
+        repository=PostgresDashboardRepository(settings.database_url),
+        audit_service=build_audit_service(settings),
+    )
+
+
+@lru_cache
+def get_audit_service() -> AuditService:
+    settings = get_settings()
+    return build_audit_service(settings)
+
+
+def build_audit_service(settings: Settings) -> AuditService:
+    return AuditService(repository=PostgresAuditRepository(settings.database_url))

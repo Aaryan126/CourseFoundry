@@ -1,5 +1,12 @@
 from uuid import UUID
 
+from app.audit.models import AuditEventCreate
+from app.audit.service import (
+    AuditService,
+    instructor_note_from_state,
+    rationale_from_state,
+    snapshot,
+)
 from app.clips.agent import ClipExtractionAgent
 from app.clips.boundaries import (
     ClipBoundaryError,
@@ -19,9 +26,15 @@ class ClipValidationError(ValueError):
 
 
 class ClipService:
-    def __init__(self, repository: ClipRepository, agent: ClipExtractionAgent) -> None:
+    def __init__(
+        self,
+        repository: ClipRepository,
+        agent: ClipExtractionAgent,
+        audit_service: AuditService | None = None,
+    ) -> None:
         self._repository = repository
         self._agent = agent
+        self._audit_service = audit_service
 
     async def generate_clips_for_topic(self, topic_id: UUID) -> tuple[Clip, ...]:
         context = await self._repository.get_context_for_topic(topic_id)
@@ -29,7 +42,10 @@ class ClipService:
             raise ClipValidationError("Reviewed topic with transcript not found.")
         proposals = await self._agent.propose_clips(context)
         clean = _clean_and_validate_proposals(proposals, context)
-        return await self._repository.replace_topic_clips(topic_id, clean)
+        clips = await self._repository.replace_topic_clips(topic_id, clean)
+        for clip in clips:
+            await self._audit(context.topic.course_id, clip, None, clip, "propose", "ai")
+        return clips
 
     async def list_clips_for_video(self, video_id: UUID) -> tuple[Clip, ...]:
         return await self._repository.list_clips_for_video(video_id)
@@ -37,7 +53,12 @@ class ClipService:
     async def flag_clip(self, clip_id: UUID, note: str) -> Clip | None:
         if not note.strip():
             raise ClipValidationError("Flag note is required.")
-        return await self._repository.flag_clip(clip_id, ClipFlag(note=note.strip()))
+        found = await self._repository.get_clip_context(clip_id)
+        clip = await self._repository.flag_clip(clip_id, ClipFlag(note=note.strip()))
+        if clip is not None and found is not None:
+            previous, context = found
+            await self._audit(context.topic.course_id, clip, previous, clip, "flag", "instructor")
+        return clip
 
     async def recut_clip(self, clip_id: UUID, note: str) -> Clip | None:
         if not note.strip():
@@ -49,7 +70,37 @@ class ClipService:
         proposals = await self._agent.propose_clips(context, instructor_notes=note.strip())
         clean = _clean_and_validate_proposals(proposals, context)
         replacement = _best_recut_for_original(original, clean)
-        return await self._repository.supersede_clip(clip_id, replacement, note.strip())
+        clip = await self._repository.supersede_clip(clip_id, replacement, note.strip())
+        if clip is not None:
+            await self._audit(context.topic.course_id, clip, original, clip, "recut", "instructor")
+        return clip
+
+    async def _audit(
+        self,
+        course_id: UUID,
+        clip: Clip,
+        previous: Clip | None,
+        new: Clip,
+        action: str,
+        source: str,
+    ) -> None:
+        if self._audit_service is None:
+            return
+        previous_state = snapshot(previous)
+        new_state = snapshot(new)
+        await self._audit_service.record(
+            AuditEventCreate(
+                course_id=course_id,
+                artifact_type="clip",
+                artifact_id=clip.id,
+                action=action,
+                source=source,
+                previous_state=previous_state,
+                new_state=new_state,
+                ai_rationale=rationale_from_state(new_state or previous_state),
+                instructor_note=instructor_note_from_state(new_state) or new.flag_note,
+            ),
+        )
 
 
 def _clean_and_validate_proposals(

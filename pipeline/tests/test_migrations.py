@@ -15,6 +15,7 @@ def test_initial_migration_contains_prd_phase_zero_entities() -> None:
     question_review_migration = Path("migrations/006_question_review_status.sql").read_text(
         encoding="utf-8"
     )
+    audit_migration = Path("migrations/007_audit_events.sql").read_text(encoding="utf-8")
 
     for table_name in [
         "users",
@@ -32,12 +33,14 @@ def test_initial_migration_contains_prd_phase_zero_entities() -> None:
         "attempts",
         "dashboard_signals",
         "routing_policies",
+        "audit_events",
     ]:
         assert (
             f"create table {table_name}" in migration
             or f"create table {table_name}" in Path("migrations/002_ingestion_jobs.sql").read_text(
                 encoding="utf-8"
             )
+            or f"create table if not exists {table_name}" in audit_migration
         )
 
     assert "concept_edges_no_self_loop" in migration
@@ -51,3 +54,6 @@ def test_initial_migration_contains_prd_phase_zero_entities() -> None:
     assert "superseded_by_clip_id" in clip_review_migration
     assert "questions_review_status" in question_review_migration
     assert "review_status" in question_review_migration
+    assert "audit_events_artifact_idx" in audit_migration
+    assert "dashboard_signal_id" in audit_migration
+    assert "scope text not null" in audit_migration

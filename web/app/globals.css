@@ -187,6 +187,18 @@ dd {
   padding: 0.65rem;
 }
 
+.traceability {
+  background: #f7f7f4;
+  border-left: 3px solid #37605a;
+  display: grid;
+  gap: 0.25rem;
+  padding: 0.65rem;
+}
+
+.traceability p {
+  margin: 0;
+}
+
 .boundary {
   display: grid;
   gap: 0.35rem;

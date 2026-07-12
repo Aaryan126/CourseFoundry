@@ -1,5 +1,7 @@
 from uuid import UUID
 
+from app.audit.models import AuditEventCreate
+from app.audit.service import AuditService, rationale_from_state, snapshot
 from app.dashboard.models import (
     DashboardAction,
     DashboardSignal,
@@ -16,8 +18,13 @@ class DashboardValidationError(ValueError):
 
 
 class DashboardService:
-    def __init__(self, repository: DashboardRepository) -> None:
+    def __init__(
+        self,
+        repository: DashboardRepository,
+        audit_service: AuditService | None = None,
+    ) -> None:
         self._repository = repository
+        self._audit_service = audit_service
 
     async def refresh_dashboard(self, course_id: UUID) -> DashboardSummary:
         learner_count = await self._repository.learner_count(course_id)
@@ -43,21 +50,30 @@ class DashboardService:
         signal_id: UUID,
         action: DashboardAction,
     ) -> DashboardSignal | None:
-        return await self._repository.accept_signal(signal_id, action)
+        signal = await self._repository.accept_signal(signal_id, action)
+        if signal is not None:
+            await self._audit_signal(signal, "accept", action)
+        return signal
 
     async def edit_signal(
         self,
         signal_id: UUID,
         action: DashboardAction,
     ) -> DashboardSignal | None:
-        return await self._repository.edit_signal(signal_id, action)
+        signal = await self._repository.edit_signal(signal_id, action)
+        if signal is not None:
+            await self._audit_signal(signal, "edit", action)
+        return signal
 
     async def dismiss_signal(
         self,
         signal_id: UUID,
         action: DashboardAction,
     ) -> DashboardSignal | None:
-        return await self._repository.dismiss_signal(signal_id, action)
+        signal = await self._repository.dismiss_signal(signal_id, action)
+        if signal is not None:
+            await self._audit_signal(signal, "dismiss", action)
+        return signal
 
     async def apply_learner_override(self, override: LearnerOverride) -> None:
         if override.action not in {"skip_ahead", "send_back"}:
@@ -65,6 +81,53 @@ class DashboardService:
                 "Learner override action must be skip_ahead or send_back.",
             )
         await self._repository.apply_learner_override(override)
+        await self._audit_override(override)
+
+    async def _audit_signal(
+        self,
+        signal: DashboardSignal,
+        action_name: str,
+        action: DashboardAction,
+    ) -> None:
+        if self._audit_service is None:
+            return
+        state = snapshot(signal)
+        await self._audit_service.record(
+            AuditEventCreate(
+                course_id=signal.course_id,
+                artifact_type="dashboard_signal",
+                artifact_id=signal.id,
+                action=action_name,
+                source="instructor",
+                previous_state=None,
+                new_state=state,
+                ai_rationale=rationale_from_state(state),
+                instructor_note=action.note,
+                dashboard_signal_id=signal.id,
+                scope="retroactive_reprocess" if action.retroactive else "going_forward",
+            ),
+        )
+
+    async def _audit_override(self, override: LearnerOverride) -> None:
+        if self._audit_service is None:
+            return
+        course_id = await self._repository.course_id_for_concept(override.concept_id)
+        if course_id is None:
+            return
+        await self._audit_service.record(
+            AuditEventCreate(
+                course_id=course_id,
+                artifact_type="learner_override",
+                artifact_id=override.learner_id,
+                action=override.action,
+                source="instructor",
+                previous_state=None,
+                new_state=snapshot(override),
+                ai_rationale=None,
+                instructor_note=override.note,
+                scope="single_learner",
+            ),
+        )
 
 
 def not_enough_data(summary: DashboardSummary) -> bool:

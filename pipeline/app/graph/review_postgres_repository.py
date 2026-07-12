@@ -195,6 +195,14 @@ class PostgresConceptGraphRepository(ConceptGraphRepository):
             ).fetchone()
             return _concept_from_row(row) if row else None
 
+    async def get_concept(self, concept_id: UUID) -> Concept | None:
+        async with await psycopg.AsyncConnection.connect(
+            self._database_url,
+            row_factory=dict_row,
+        ) as conn:
+            row = await self._get_concept_row(conn, concept_id)
+            return _concept_from_row(row) if row else None
+
     async def accept_concept(self, concept_id: UUID) -> Concept | None:
         return await self._update_concept_status(concept_id, GraphReviewStatus.ACCEPTED)
 
@@ -384,6 +392,34 @@ class PostgresConceptGraphRepository(ConceptGraphRepository):
                 )
             ).fetchone()
             return _edge_from_row(row) if row else None
+
+    async def get_edge(self, edge_id: UUID) -> ConceptGraphEdge | None:
+        async with await psycopg.AsyncConnection.connect(
+            self._database_url,
+            row_factory=dict_row,
+        ) as conn:
+            row = await (
+                await conn.execute("select * from concept_edges where id = %s", (edge_id,))
+            ).fetchone()
+            return _edge_from_row(row) if row else None
+
+    async def course_id_for_edge(self, edge_id: UUID) -> UUID | None:
+        async with await psycopg.AsyncConnection.connect(
+            self._database_url,
+            row_factory=dict_row,
+        ) as conn:
+            row = await (
+                await conn.execute(
+                    """
+                    select c.course_id
+                    from concept_edges e
+                    join concepts c on c.id = e.from_concept_id
+                    where e.id = %s
+                    """,
+                    (edge_id,),
+                )
+            ).fetchone()
+            return UUID(str(row["course_id"])) if row else None
 
     async def accept_edge(self, edge_id: UUID) -> ConceptGraphEdge | None:
         return await self._update_edge_status(edge_id, GraphReviewStatus.ACCEPTED)

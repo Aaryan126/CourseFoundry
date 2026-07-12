@@ -50,6 +50,12 @@ import {
 } from "./routingPolicy";
 import { detectCoverageGaps } from "./topicCoverage";
 import { graphGenerationBlockedReason, reviewedTopicCount } from "./topicReview";
+import {
+  aiRationale,
+  instructorTrace,
+  traceabilityStatus,
+  type TraceableArtifact,
+} from "./traceability";
 
 type Job = {
   id: string;
@@ -1241,9 +1247,7 @@ export default function HomePage() {
                       />
                     </label>
                   </div>
-                  {topic.ai_proposal?.evidence ? (
-                    <p className="evidence">Why: {String(topic.ai_proposal.evidence)}</p>
-                  ) : null}
+                  <TraceabilityBlock artifact={topic} />
                   <div className="actions">
                     <button
                       disabled={acceptButtonDisabled(topic.review_status)}
@@ -1448,11 +1452,7 @@ export default function HomePage() {
                               }))
                             }
                           />
-                          {concept.ai_proposal?.evidence ? (
-                            <p className="evidence">
-                              Why: {String(concept.ai_proposal.evidence)}
-                            </p>
-                          ) : null}
+                          <TraceabilityBlock artifact={concept} />
                           <div className="actions">
                             <button
                               disabled={acceptButtonDisabled(concept.review_status)}
@@ -1494,11 +1494,7 @@ export default function HomePage() {
                           {conceptName(graph, edge.from_concept_id)} &rarr;{" "}
                           {conceptName(graph, edge.to_concept_id)}
                         </p>
-                        {edge.ai_proposal?.evidence ? (
-                          <p className="evidence">
-                            Why: {String(edge.ai_proposal.evidence)}
-                          </p>
-                        ) : null}
+                        <TraceabilityBlock artifact={edge} />
                         <div className="actions">
                           <button
                             disabled={acceptButtonDisabled(edge.review_status)}
@@ -1655,9 +1651,7 @@ export default function HomePage() {
                   {clip.difficulty ? ` · ${clip.difficulty}` : ""}
                 </p>
                 <p>{clip.concept_ids.length} concept tag(s)</p>
-                {clip.ai_proposal?.rationale ? (
-                  <p className="evidence">Why: {String(clip.ai_proposal.rationale)}</p>
-                ) : null}
+                <TraceabilityBlock artifact={clip} />
                 {clip.flag_note ? <p className="evidence">Flag: {clip.flag_note}</p> : null}
                 {clip.source_clip_id ? (
                   <p className="evidence">Re-cut from clip {clip.source_clip_id}</p>
@@ -1844,11 +1838,7 @@ export default function HomePage() {
                                   }))
                                 }
                               />
-                              {question.ai_proposal?.rationale ? (
-                                <p className="evidence">
-                                  Why: {String(question.ai_proposal.rationale)}
-                                </p>
-                              ) : null}
+                              <TraceabilityBlock artifact={question} />
                               <div className="actions">
                                 <button
                                   disabled={acceptButtonDisabled(question.review_status)}
@@ -2260,6 +2250,15 @@ export default function HomePage() {
                       <p className="evidence">
                         Recommended: {dashboardSignalRecommendedAction(signal)}
                       </p>
+                      <TraceabilityBlock
+                        artifact={{
+                          status: signal.status,
+                          ai_proposal: {
+                            rationale: dashboardSignalSummary(signal),
+                          },
+                          instructor_revision: signal.instructor_action,
+                        }}
+                      />
                       <dl>
                         <div>
                           <dt>Related entity</dt>
@@ -2444,6 +2443,20 @@ function remediationRuleToEditPayload(rule: RemediationRule) {
       rule.instructor_revision?.rationale ?? rule.ai_proposal?.rationale ?? "",
     ),
   };
+}
+
+function TraceabilityBlock({ artifact }: { artifact: TraceableArtifact }) {
+  const rationale = aiRationale(artifact);
+  const instructor = instructorTrace(artifact);
+  if (!rationale && !instructor) return null;
+  return (
+    <div className="traceability" aria-label="Traceability">
+      <strong>Trace</strong>
+      <p>Status: {traceabilityStatus(artifact).replaceAll("_", " ")}</p>
+      {rationale ? <p>AI rationale: {rationale}</p> : null}
+      {instructor ? <p>Instructor action: {instructor}</p> : null}
+    </div>
+  );
 }
 
 function formatTime(seconds: number) {

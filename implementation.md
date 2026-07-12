@@ -7,7 +7,7 @@
 ## Current Phase
 
 **Active phase:** Phase 9 — Feedback Loop Hardening & Traceability
-**Status:** In progress
+**Status:** Automated tests passing / awaiting human confirmation
 **Last updated:** 2026-07-12
 
 ---
@@ -25,7 +25,7 @@
 | 6 — Adaptive learning path engine | Complete | Yes | Yes | User confirmed Phase 6 human checklist passed on 2026-07-12; learner role-play routing felt sensible/transparent and confidence-threshold policy changes visibly affected routing behavior. |
 | 7 — Learner experience (player) | Complete | Yes | Yes | User confirmed Phase 7 human checklist passed on 2026-07-12; desktop and mobile learner run-through had no confusing/slow/opaque moments worth flagging, and remediation felt like targeted support rather than punishment. |
 | 8 — Instructor dashboard | Complete | Yes | Yes | User confirmed Phase 8 human checklist passed on 2026-07-12; dashboard signals were actionable, correction loop worked end to end, and manual per-learner override worked. |
-| 9 — Feedback loop hardening & traceability | In progress | No | — | Hardening audit logs, proposal rationale visibility, and dashboard action scope traceability. |
+| 9 — Feedback loop hardening & traceability | Automated tests passing / awaiting human confirmation | Yes | — | Audit logs, proposal rationale visibility, dashboard action scope traceability, and going-forward regression coverage are built; awaiting user human checklist confirmation. |
 | 10 — Polish, performance, accessibility | Not started | — | — | |
 
 Status values to use: `Not started`, `In progress`, `Automated tests passing / awaiting human confirmation`, `Complete`.
@@ -152,6 +152,11 @@ Status values to use: `Not started`, `In progress`, `Automated tests passing / a
   - Dashboard review API endpoints exist for refresh/list, accept, edit, dismiss, and manual learner override.
   - Accept/edit actions mutate the relevant underlying entity or policy path; dismiss resolves only the current signal row and does not permanently mute future recurrences.
   - Dashboard actions record whether they apply going forward or were explicitly requested as retroactive reprocessing.
+- Phase 9 audit backend is in progress:
+  - `audit_events` migration adds immutable course/artifact/action events with previous/new state snapshots, AI rationale, instructor notes, dashboard signal id, actor fields, and explicit scope.
+  - Audit service and API can record and fetch trails by artifact or course.
+  - Topic, concept, concept-edge, clip, question, dashboard-signal, and manual learner-override actions now emit audit events when production services are built through the dependency container.
+  - Dashboard audit events distinguish `going_forward`, `retroactive_reprocess`, and `single_learner` scopes.
 
 ### Frontend
 - Minimal Next.js app exists in `/web`.
@@ -197,6 +202,8 @@ Status values to use: `Not started`, `In progress`, `Automated tests passing / a
   - Problem cards use the established Accept AI suggestion, Edit manually, and Dismiss review pattern, with optional instructor notes.
   - Each problem-card action defaults to "applies going forward" and includes an explicit "Reprocess in-progress learners" checkbox for retroactive action.
   - Manual learner override UI lets an instructor paste/select a learner and concept, then either send the learner back for remediation or skip ahead/mark mastered.
+- Phase 9 traceability UI is in progress:
+  - A shared traceability block now surfaces AI rationale, instructor action, and current status across topic, graph concept/edge, clip, question, and dashboard problem-card review surfaces.
 
 ### Data model
 - Initial SQL migration exists at `/pipeline/migrations/001_initial_schema.sql`.
@@ -244,6 +251,19 @@ Status values to use: `Not started`, `In progress`, `Automated tests passing / a
 - Phase 7 tests added for learner clip selection/mastery helpers, persisted learner progress API coverage, and Playwright full learner journey through remediation and advancement branches.
 - Phase 8 backend tests added for signal-generation heuristics, existing Phase 6 stuck-loop signal surfacing, accept/edit/dismiss behavior, scoped dismissal recurrence, API signal actions, and manual learner override validation.
 - Phase 8 frontend tests added for dashboard cold-start messaging, action-scope labeling, and signal card fallback text.
+- Phase 9 tests added for audit migration coverage, audit API artifact lookup, full simulated audit-log completeness across review checkpoints, and the dashboard going-forward regression that must not mutate in-progress learner mastery.
+- Verification passed after Phase 9 implementation on 2026-07-12:
+  - `npm run lint`
+  - `npm run typecheck`
+  - `npm run test`
+  - `npm run test:e2e`
+  - `UV_CACHE_DIR=.uv-cache uv run ruff check .`
+  - `UV_CACHE_DIR=.uv-cache uv run mypy app`
+  - `UV_CACHE_DIR=.uv-cache uv run pytest`
+  - `docker compose up --build -d`
+  - `docker compose ps` showed Postgres, pipeline, and web healthy.
+  - `npm run test:health` returned `web: ok` and `pipeline: ok`.
+  - `npm audit --audit-level=moderate` still reports the known PostCSS-through-Next moderate advisory; the suggested fix remains a breaking downgrade, so no automated fix was applied.
 - Verification passed after Phase 8 implementation on 2026-07-12:
   - `npm run lint`
   - `npm run typecheck`

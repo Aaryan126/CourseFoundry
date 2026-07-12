@@ -68,3 +68,7 @@ class DashboardRepository(ABC):
     @abstractmethod
     async def apply_learner_override(self, override: LearnerOverride) -> None:
         raise NotImplementedError
+
+    @abstractmethod
+    async def course_id_for_concept(self, concept_id: UUID) -> UUID | None:
+        raise NotImplementedError

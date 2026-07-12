@@ -338,6 +338,16 @@ class PostgresDashboardRepository(DashboardRepository):
                     ),
                 )
 
+    async def course_id_for_concept(self, concept_id: UUID) -> UUID | None:
+        async with await psycopg.AsyncConnection.connect(self._database_url) as conn:
+            row = await (
+                await conn.execute(
+                    "select course_id from concepts where id = %s",
+                    (concept_id,),
+                )
+            ).fetchone()
+            return UUID(str(row[0])) if row else None
+
     async def _resolve_signal(
         self,
         signal_id: UUID,

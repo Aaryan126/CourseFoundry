@@ -2,6 +2,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.assessments import router as assessments_router
+from app.api.audit import router as audit_router
 from app.api.clips import router as clips_router
 from app.api.dashboard import router as dashboard_router
 from app.api.graph import router as graph_router
@@ -26,3 +27,4 @@ app.include_router(clips_router)
 app.include_router(assessments_router)
 app.include_router(routing_router)
 app.include_router(dashboard_router)
+app.include_router(audit_router)
