@@ -7,7 +7,7 @@ from app.video.mux_provider import MuxVideoDeliveryProvider
 
 
 def test_asr_provider_factory_returns_openai_adapter() -> None:
-    provider = build_asr_provider(Settings(asr_provider="openai"))
+    provider = build_asr_provider(Settings(asr_provider="openai", openai_api_key="test-key"))
 
     assert isinstance(provider, OpenAIASRProvider)
 

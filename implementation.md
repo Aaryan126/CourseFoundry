@@ -1,0 +1,129 @@
+# Implementation Status
+
+**Purpose of this document:** This is the single source of truth for "what actually exists right now" in this project. It is a *live* document — it must be updated every time meaningful progress is made (a phase completes, a stack decision is made or changed, a scope decision diverges from `plan.md`/`prd.md`). Any coding agent picking up work on this project should read this file first, before `plan.md` or `prd.md`, to understand current state. See `AGENTS.md` for the exact update rules.
+
+---
+
+## Current Phase
+
+**Active phase:** Phase 1 — Video Ingestion & Transcription
+**Status:** Automated tests passing / awaiting human confirmation
+**Last updated:** 2026-07-11
+
+---
+
+## Phase Completion Tracker
+
+| Phase | Status | Automated tests passing | Human tests confirmed by user | Notes |
+|---|---|---|---|---|
+| 0 — Scaffolding & architecture decisions | Complete | Yes | Yes | User confirmed Phase 0 human checklist passed on 2026-07-11. |
+| 1 — Video ingestion & transcription | Automated tests passing / awaiting human confirmation | Yes | — | Buildable work complete; awaiting user confirmation of human test checklist. |
+| 2 — Segmentation + editable outline | Not started | — | — | |
+| 3 — Concept graph + graph editor | Not started | — | — | |
+| 4 — Clip extraction & tagging | Not started | — | — | |
+| 5 — Assessment generation + approval UI | Not started | — | — | |
+| 6 — Adaptive learning path engine | Not started | — | — | |
+| 7 — Learner experience (player) | Not started | — | — | |
+| 8 — Instructor dashboard | Not started | — | — | |
+| 9 — Feedback loop hardening & traceability | Not started | — | — | |
+| 10 — Polish, performance, accessibility | Not started | — | — | |
+
+Status values to use: `Not started`, `In progress`, `Automated tests passing / awaiting human confirmation`, `Complete`.
+
+---
+
+## Confirmed Architecture Decisions
+
+*(Record finalized architecture choices here with a one-line rationale and date. This section is the record `AGENTS.md` uses to keep `prd.md` Section 8 in sync if the real stack diverges from the recommendation.)*
+
+- 2026-07-11: LLM provider/model is OpenAI GPT-5.4 for all LLM-powered agents (segmentation, concept-graph building, clip extraction/classification, assessment generation, and dashboard diagnosis) so the project uses one consistent reasoning model across the AI pipeline.
+- 2026-07-11: Graph storage is Postgres adjacency tables with DAG validation and recursive CTE traversal, behind a graph repository/service boundary so a future move to a dedicated graph DB is not invasive.
+- 2026-07-11: ASR starts with OpenAI transcription behind a strict provider abstraction so pipeline code does not depend directly on one vendor's API shape.
+- 2026-07-11: Video delivery is Mux for production, with a local storage/HLS-compatible shim for development and CI so tests and Docker Compose do not require external credentials.
+
+---
+
+## Scope Decisions & Deviations from `prd.md` / `plan.md`
+
+*(Log anything where the actual build diverges from what those documents currently say — e.g. a phase gets split, a feature gets deferred, priorities change. Each entry should note what changed, why, and whether `prd.md`/`plan.md` have been updated to match — per `AGENTS.md`, they should be.)*
+
+- 2026-07-11: Changed the recommended LLM stack to OpenAI GPT-5.4 at user request. Updated `prd.md` Section 8 and `plan.md` agent deliverables to match.
+- 2026-07-11: Process clarification from user: future architecture decisions must be proposed and approved before being logged as confirmed in `implementation.md`; no doc changes needed because this clarifies how `AGENTS.md` should be applied.
+- 2026-07-11: User initialized git and made the initial commit. Standing practice added to `AGENTS.md`: commit at meaningful checkpoints, at end of each phase at minimum.
+
+---
+
+## Known Issues / Open Risks
+
+*(Carry forward anything from `prd.md` Section 12 that becomes concretely relevant, plus anything newly discovered during build.)*
+
+- 2026-07-11: `npm audit --audit-level=moderate` reports a moderate PostCSS advisory through the current Next.js dependency tree. Actual exposure: PostCSS is used by Next's build/CSS processing path and is not shipped as learner-facing browser code, so risk is primarily build-time unless untrusted CSS is processed; `npm audit fix --force` would install a breaking/downgraded Next version, so no automated fix was applied.
+
+---
+
+## What Exists Right Now (functional inventory)
+
+*(This is the part a coding agent will read most often — keep it concrete and accurate. Update immediately when something is built, not at the end of a session.)*
+
+### Repo structure
+- Monorepo scaffold exists with root npm workspace config.
+- `/web` contains a minimal Next.js app with an API health route and Vitest test.
+- `/pipeline` contains a FastAPI service scaffold, provider abstractions, graph repository boundary, SQL migration, and Pytest tests.
+- `/shared` contains shared TypeScript/Zod schemas used by the web health route.
+- `.github/workflows/ci.yml` defines separate web/shared and pipeline CI jobs.
+- `docker-compose.yml` defines Postgres, pipeline, and web services with health checks.
+
+### Backend / pipeline services
+- FastAPI app exists at `/pipeline/app/main.py`.
+- Health endpoint exists at `GET /health`.
+- Phase 1 ingestion endpoints exist:
+  - `POST /videos/upload` accepts an uploaded audio/video file and queues transcription.
+  - `POST /videos/url` accepts a direct audio/video URL and queues transcription.
+  - `GET /videos/jobs/{job_id}` returns queued/processing/complete/failed status.
+  - `GET /videos/{video_id}/transcript` returns persisted transcript JSON once available.
+- ASR provider boundary exists (`ASRProvider`) with an OpenAI adapter implementation that maps OpenAI verbose JSON word timestamps into the internal `Transcript` model.
+- Video delivery provider boundary exists (`VideoDeliveryProvider`) with local dev adapter and Mux production adapter stub scheduled for Phase 1 implementation.
+- Graph repository boundary exists with a Postgres implementation using DAG cycle detection and an eligible-next-concepts query.
+- Ingestion job service exists with persisted job states and background processing.
+- Direct media URLs are downloaded through the URL fetcher; YouTube URLs are handled through a `yt-dlp` fallback.
+- Pipeline container applies SQL migrations at startup before launching FastAPI.
+
+### Frontend
+- Minimal Next.js app exists in `/web`.
+- Health endpoint exists at `GET /api/health`, returning the shared health response schema.
+- Homepage now provides a Phase 1 instructor ingestion UI: file upload, direct/YouTube URL submission, job refresh, status display, and transcript display after completion.
+
+### Data model
+- Initial SQL migration exists at `/pipeline/migrations/001_initial_schema.sql`.
+- Ingestion job migration exists at `/pipeline/migrations/002_ingestion_jobs.sql`.
+- Migration covers PRD Section 9 entities: users, courses, videos, topics, concepts, concept_edges, clips, questions, remediation_rules, enrollments, learner_concept_mastery, attempts, dashboard_signals, and routing_policies.
+- AI-generated vs. instructor-edited fields are represented with `ai_proposal`, `instructor_revision`, and `approved_at` columns on relevant reviewable artifacts.
+- Concept graph is modeled with Postgres adjacency table `concept_edges`.
+- Phase 1 transcription state is tracked in `ingestion_jobs`; completed transcripts are persisted on `videos.transcript`.
+
+### AI agents implemented
+- None yet. Target agents (per `plan.md`): segmentation, clip extraction, concept-graph building, assessment generation, dashboard signal diagnosis. All LLM-powered agents should use OpenAI GPT-5.4 unless a later recorded architecture decision changes this.
+
+### Test coverage
+- Shared package has a schema unit test.
+- Web has a health route unit test.
+- Pipeline has health endpoint, provider factory, and migration coverage tests.
+- Phase 1 pipeline tests cover upload endpoint processing with a fixture file and fake ASR, unsupported upload failure, upload job queued → processing → complete transitions, URL job failure path, and transcript persistence through the internal transcript contract.
+- Verification passed on 2026-07-11:
+  - `npm run lint`
+  - `npm run typecheck`
+  - `npm run test`
+  - `UV_CACHE_DIR=.uv-cache uv run ruff check .`
+  - `UV_CACHE_DIR=.uv-cache uv run mypy app`
+  - `UV_CACHE_DIR=.uv-cache uv run pytest`
+  - `docker compose up --build -d`
+  - `docker compose ps` showed Postgres, pipeline, and web healthy.
+  - `npm run test:health` returned `web: ok` and `pipeline: ok`.
+
+---
+
+## Immediate Next Steps
+
+1. User runs the Phase 1 human test checklist from `plan.md`.
+2. If the checklist passes, update Phase 1 status to `Complete`.
+3. Begin Phase 2: topic segmentation and editable outline.

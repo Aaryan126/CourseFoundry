@@ -11,6 +11,7 @@ class Settings(BaseSettings):
     asr_provider: str = "openai"
     video_provider: str = "local"
     local_video_storage_path: str = "/data/video"
+    direct_url_download_timeout_seconds: float = 30.0
     openai_api_key: str | None = Field(default=None)
     mux_token_id: str | None = Field(default=None)
     mux_token_secret: str | None = Field(default=None)
