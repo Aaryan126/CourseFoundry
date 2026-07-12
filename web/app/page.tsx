@@ -16,6 +16,12 @@ import {
   graphNodeModels,
 } from "./graphModel";
 import {
+  assessmentGenerationBlockReason,
+  learnerAccessBlockedReason,
+  reviewedConceptCountForAssessment,
+  usableClipCountForAssessment,
+} from "./assessmentReview";
+import {
   clipSpotCheckActionsDisabled,
   reviewedConceptCountForTopic,
   isTopicReviewedForClipGeneration,
@@ -91,6 +97,31 @@ type Clip = {
   created_at: string | null;
 };
 
+type RemediationRule = {
+  id: string;
+  question_id: string;
+  wrong_answer_pattern: string;
+  target_clip_id: string | null;
+  target_concept_id: string | null;
+  ai_proposal: Record<string, unknown> | null;
+  instructor_revision: Record<string, unknown> | null;
+};
+
+type Question = {
+  id: string;
+  topic_id: string;
+  body: string;
+  type: "mcq" | "short_answer" | "worked_problem";
+  correct_answer: Record<string, unknown>;
+  confidence_prompt: string;
+  review_status: "proposed" | "accepted" | "edited" | "dismissed";
+  ai_proposal: Record<string, unknown> | null;
+  instructor_revision: Record<string, unknown> | null;
+  approved_at: string | null;
+  dismissed_at: string | null;
+  remediation_rules: RemediationRule[];
+};
+
 const pipelineBaseUrl =
   process.env.NEXT_PUBLIC_PIPELINE_BASE_URL ?? "http://localhost:8000";
 
@@ -102,7 +133,9 @@ export default function HomePage() {
   const [topics, setTopics] = useState<Topic[]>([]);
   const [graph, setGraph] = useState<GraphResponse | null>(null);
   const [clips, setClips] = useState<Clip[]>([]);
+  const [questions, setQuestions] = useState<Question[]>([]);
   const [clipNotes, setClipNotes] = useState<Record<string, string>>({});
+  const [questionDrafts, setQuestionDrafts] = useState<Record<string, QuestionDraft>>({});
   const [conceptDrafts, setConceptDrafts] = useState<Record<string, ConceptDraft>>({});
   const [mergeSourceId, setMergeSourceId] = useState("");
   const [mergeTargetId, setMergeTargetId] = useState("");
@@ -160,6 +193,7 @@ export default function HomePage() {
     setTopics([]);
     setGraph(null);
     setClips([]);
+    setQuestions([]);
     const formData = new FormData();
     formData.append("file", selectedFile);
     await createJob(`${pipelineBaseUrl}/videos/upload`, {
@@ -176,6 +210,7 @@ export default function HomePage() {
     setTopics([]);
     setGraph(null);
     setClips([]);
+    setQuestions([]);
     await createJob(`${pipelineBaseUrl}/videos/url`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -216,6 +251,7 @@ export default function HomePage() {
         setTranscript((await transcriptResponse.json()) as Transcript);
         await loadTopics(nextJob.video_id);
         await loadClips(nextJob.video_id);
+        await loadQuestions(nextJob.video_id);
         if (nextJob.course_id) await loadGraph(nextJob.course_id);
       }
     }
@@ -619,6 +655,113 @@ export default function HomePage() {
         (first, second) => first.start_seconds - second.start_seconds,
       ),
     );
+  }
+
+  async function loadQuestions(videoId: string) {
+    const response = await fetch(`${pipelineBaseUrl}/videos/${videoId}/questions`);
+    if (!response.ok) {
+      setMessage(`Question refresh failed with ${response.status}.`);
+      return;
+    }
+    setQuestionsState((await response.json()) as Question[]);
+  }
+
+  async function generateQuestionForTopic(topicId: string) {
+    const question = await questionRequest(
+      `${pipelineBaseUrl}/topics/${topicId}/questions/generate`,
+      { method: "POST" },
+    );
+    if (question) upsertQuestion(question);
+  }
+
+  async function acceptQuestion(questionId: string) {
+    const question = await questionRequest(`${pipelineBaseUrl}/questions/${questionId}/accept`, {
+      method: "POST",
+    });
+    if (question) upsertQuestion(question);
+  }
+
+  async function dismissQuestion(questionId: string) {
+    const question = await questionRequest(`${pipelineBaseUrl}/questions/${questionId}/dismiss`, {
+      method: "POST",
+    });
+    if (question) upsertQuestion(question);
+  }
+
+  async function regenerateQuestion(questionId: string) {
+    const question = await questionRequest(
+      `${pipelineBaseUrl}/questions/${questionId}/regenerate`,
+      { method: "POST" },
+    );
+    if (question) upsertQuestion(question);
+  }
+
+  async function editQuestion(questionId: string) {
+    const draft = questionDrafts[questionId];
+    if (!draft) return;
+    const correctAnswer = parseJsonField(draft.correct_answer_json, "correct answer");
+    const remediationRules = parseJsonField(
+      draft.remediation_rules_json,
+      "remediation rules",
+    );
+    if (!correctAnswer || !remediationRules) return;
+    if (!Array.isArray(remediationRules)) {
+      setMessage("Question remediation rules must be a JSON array.");
+      return;
+    }
+    const question = await questionRequest(`${pipelineBaseUrl}/questions/${questionId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        body: draft.body,
+        type: draft.type,
+        correct_answer: correctAnswer,
+        confidence_prompt: draft.confidence_prompt,
+        remediation_rules: remediationRules,
+      }),
+    });
+    if (question) upsertQuestion(question);
+  }
+
+  async function questionRequest(endpoint: string, init: RequestInit) {
+    setMessage(null);
+    const response = await fetch(endpoint, init);
+    if (!response.ok) {
+      const body = await response.json().catch(() => null);
+      setMessage(body?.detail ?? `Question request failed with ${response.status}.`);
+      return null;
+    }
+    return (await response.json()) as Question;
+  }
+
+  function setQuestionsState(nextQuestions: Question[]) {
+    setQuestions(nextQuestions);
+    setQuestionDrafts(
+      Object.fromEntries(
+        nextQuestions.map((question) => [question.id, questionToDraft(question)]),
+      ),
+    );
+  }
+
+  function upsertQuestion(question: Question) {
+    setQuestions((current) =>
+      [...current.filter((item) => item.id !== question.id), question].sort(
+        (first, second) => first.topic_id.localeCompare(second.topic_id),
+      ),
+    );
+    setQuestionDrafts((current) => ({
+      ...current,
+      [question.id]: questionToDraft(question),
+    }));
+  }
+
+  function parseJsonField(value: string, label: string) {
+    try {
+      return JSON.parse(value) as unknown;
+    } catch {
+      setMessage(`Question ${label} must be valid JSON.`);
+      return null;
+    }
   }
 
   return (
@@ -1262,6 +1405,181 @@ export default function HomePage() {
           </div>
         </section>
       ) : null}
+
+      {job?.video_id && topics.length > 0 ? (
+        <section className="panel">
+          <div className="jobHeader">
+            <h2>Assessment Review</h2>
+            <div className="actions">
+              <button type="button" onClick={() => loadQuestions(job.video_id!)}>
+                Refresh
+              </button>
+            </div>
+          </div>
+
+          <div className="topicList">
+            {topics
+              .filter((topic) => topic.review_status === "accepted" || topic.review_status === "edited")
+              .map((topic) => {
+                const concepts = graph?.concepts ?? [];
+                const blockReason = assessmentGenerationBlockReason(topic, concepts, clips);
+                const accessBlockReason = learnerAccessBlockedReason(topic.id, questions);
+                const topicQuestions = questions.filter(
+                  (question) => question.topic_id === topic.id,
+                );
+                return (
+                  <article className="topicCard" key={topic.id}>
+                    <div className="topicHeader">
+                      <strong>{topic.title}</strong>
+                      <span>{accessBlockReason ? "blocked" : "learner ready"}</span>
+                    </div>
+                    <p>
+                      {reviewedConceptCountForAssessment(topic.id, concepts)} reviewed linked
+                      concept(s) · {usableClipCountForAssessment(topic.id, clips)} usable clip(s)
+                    </p>
+                    {accessBlockReason ? (
+                      <p className="message">{accessBlockReason}</p>
+                    ) : null}
+                    {blockReason ? <p className="message">{blockReason}</p> : null}
+                    <button
+                      disabled={blockReason !== null}
+                      type="button"
+                      onClick={() => generateQuestionForTopic(topic.id)}
+                    >
+                      Generate question
+                    </button>
+
+                    {topicQuestions.length > 0 ? (
+                      <div className="questionList">
+                        {topicQuestions.map((question) => {
+                          const draft = questionDrafts[question.id] ?? questionToDraft(question);
+                          return (
+                            <article
+                              className={
+                                question.review_status === "dismissed"
+                                  ? "questionReviewItem muted"
+                                  : "questionReviewItem"
+                              }
+                              key={question.id}
+                            >
+                              <div className="topicHeader">
+                                <strong>{question.review_status}</strong>
+                                <span>{question.type.replaceAll("_", " ")}</span>
+                              </div>
+                              <label htmlFor={`question-body-${question.id}`}>Question</label>
+                              <textarea
+                                id={`question-body-${question.id}`}
+                                value={draft.body}
+                                onChange={(event) =>
+                                  setQuestionDrafts((current) => ({
+                                    ...current,
+                                    [question.id]: { ...draft, body: event.target.value },
+                                  }))
+                                }
+                              />
+                              <label htmlFor={`question-type-${question.id}`}>Type</label>
+                              <select
+                                id={`question-type-${question.id}`}
+                                value={draft.type}
+                                onChange={(event) =>
+                                  setQuestionDrafts((current) => ({
+                                    ...current,
+                                    [question.id]: {
+                                      ...draft,
+                                      type: event.target.value as Question["type"],
+                                    },
+                                  }))
+                                }
+                              >
+                                <option value="mcq">Multiple choice</option>
+                                <option value="short_answer">Short answer</option>
+                                <option value="worked_problem">Worked problem</option>
+                              </select>
+                              <label htmlFor={`question-answer-${question.id}`}>
+                                Correct answer JSON
+                              </label>
+                              <textarea
+                                id={`question-answer-${question.id}`}
+                                value={draft.correct_answer_json}
+                                onChange={(event) =>
+                                  setQuestionDrafts((current) => ({
+                                    ...current,
+                                    [question.id]: {
+                                      ...draft,
+                                      correct_answer_json: event.target.value,
+                                    },
+                                  }))
+                                }
+                              />
+                              <label htmlFor={`question-confidence-${question.id}`}>
+                                Confidence prompt
+                              </label>
+                              <input
+                                id={`question-confidence-${question.id}`}
+                                value={draft.confidence_prompt}
+                                onChange={(event) =>
+                                  setQuestionDrafts((current) => ({
+                                    ...current,
+                                    [question.id]: {
+                                      ...draft,
+                                      confidence_prompt: event.target.value,
+                                    },
+                                  }))
+                                }
+                              />
+                              <label htmlFor={`question-remediation-${question.id}`}>
+                                Remediation rules JSON
+                              </label>
+                              <textarea
+                                id={`question-remediation-${question.id}`}
+                                value={draft.remediation_rules_json}
+                                onChange={(event) =>
+                                  setQuestionDrafts((current) => ({
+                                    ...current,
+                                    [question.id]: {
+                                      ...draft,
+                                      remediation_rules_json: event.target.value,
+                                    },
+                                  }))
+                                }
+                              />
+                              {question.ai_proposal?.rationale ? (
+                                <p className="evidence">
+                                  Why: {String(question.ai_proposal.rationale)}
+                                </p>
+                              ) : null}
+                              <div className="actions">
+                                <button
+                                  disabled={acceptButtonDisabled(question.review_status)}
+                                  type="button"
+                                  onClick={() => acceptQuestion(question.id)}
+                                >
+                                  {acceptButtonLabel(question.review_status)}
+                                </button>
+                                <button type="button" onClick={() => editQuestion(question.id)}>
+                                  Edit manually
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => regenerateQuestion(question.id)}
+                                >
+                                  Regenerate
+                                </button>
+                                <button type="button" onClick={() => dismissQuestion(question.id)}>
+                                  Dismiss
+                                </button>
+                              </div>
+                            </article>
+                          );
+                        })}
+                      </div>
+                    ) : null}
+                  </article>
+                );
+              })}
+          </div>
+        </section>
+      ) : null}
     </main>
   );
 }
@@ -1284,12 +1602,45 @@ type EdgeDraft = {
   rationale: string;
 };
 
+type QuestionDraft = {
+  body: string;
+  type: Question["type"];
+  correct_answer_json: string;
+  confidence_prompt: string;
+  remediation_rules_json: string;
+};
+
 function topicToDraft(topic: Topic): TopicDraft {
   return {
     title: topic.title,
     summary: topic.summary ?? "",
     start_seconds: topic.start_seconds,
     end_seconds: topic.end_seconds,
+  };
+}
+
+function questionToDraft(question: Question): QuestionDraft {
+  return {
+    body: question.body,
+    type: question.type,
+    correct_answer_json: JSON.stringify(question.correct_answer, null, 2),
+    confidence_prompt: question.confidence_prompt,
+    remediation_rules_json: JSON.stringify(
+      question.remediation_rules.map(remediationRuleToEditPayload),
+      null,
+      2,
+    ),
+  };
+}
+
+function remediationRuleToEditPayload(rule: RemediationRule) {
+  return {
+    wrong_answer_pattern: rule.wrong_answer_pattern,
+    target_clip_id: rule.target_clip_id,
+    target_concept_id: rule.target_concept_id,
+    rationale: String(
+      rule.instructor_revision?.rationale ?? rule.ai_proposal?.rationale ?? "",
+    ),
   };
 }
 

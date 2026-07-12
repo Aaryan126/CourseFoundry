@@ -12,6 +12,7 @@ class Settings(BaseSettings):
     segmentation_provider: str = "openai"
     graph_agent_provider: str = "openai"
     clip_agent_provider: str = "openai"
+    assessment_agent_provider: str = "openai"
     llm_model: str = "gpt-5.4"
     video_provider: str = "local"
     local_video_storage_path: str = "/data/video"

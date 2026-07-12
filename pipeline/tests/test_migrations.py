@@ -12,6 +12,9 @@ def test_initial_migration_contains_prd_phase_zero_entities() -> None:
     clip_review_migration = Path("migrations/005_clip_review_status.sql").read_text(
         encoding="utf-8"
     )
+    question_review_migration = Path("migrations/006_question_review_status.sql").read_text(
+        encoding="utf-8"
+    )
 
     for table_name in [
         "users",
@@ -46,3 +49,5 @@ def test_initial_migration_contains_prd_phase_zero_entities() -> None:
     assert "concept_edges_review_status" in graph_review_migration
     assert "clips_status" in clip_review_migration
     assert "superseded_by_clip_id" in clip_review_migration
+    assert "questions_review_status" in question_review_migration
+    assert "review_status" in question_review_migration
