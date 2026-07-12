@@ -2,7 +2,7 @@ from abc import ABC, abstractmethod
 from uuid import UUID
 
 from app.asr.base import Transcript
-from app.ingestion.models import IngestionJob, SourceKind
+from app.ingestion.models import IngestionJob, SourceKind, VideoMedia
 
 
 class IngestionRepository(ABC):
@@ -35,3 +35,7 @@ class IngestionRepository(ABC):
     @abstractmethod
     async def get_video_transcript(self, video_id: UUID) -> dict[str, object] | None:
         """Return stored transcript JSON for a video."""
+
+    @abstractmethod
+    async def get_video_media(self, video_id: UUID) -> VideoMedia | None:
+        """Return media source metadata for preview playback."""

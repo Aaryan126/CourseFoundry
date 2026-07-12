@@ -23,6 +23,7 @@ from app.ingestion.models import (
     IngestionJobStatus,
     SourceKind,
     StoredUpload,
+    VideoMedia,
     transcript_to_json,
 )
 from app.ingestion.repository import IngestionRepository
@@ -56,6 +57,7 @@ class MemoryIngestionRepository(IngestionRepository):
     def __init__(self) -> None:
         self.jobs: dict[UUID, IngestionJob] = {}
         self.transcripts: dict[UUID, dict[str, object]] = {}
+        self.media: dict[UUID, VideoMedia] = {}
 
     async def create_video_and_job(
         self,
@@ -64,7 +66,6 @@ class MemoryIngestionRepository(IngestionRepository):
         course_id: UUID | None,
         content_type: str | None,
     ) -> IngestionJob:
-        del content_type
         video_id = uuid4()
         job = IngestionJob(
             id=uuid4(),
@@ -77,6 +78,11 @@ class MemoryIngestionRepository(IngestionRepository):
             error_message=None,
         )
         self.jobs[job.id] = job
+        self.media[video_id] = VideoMedia(
+            source_kind=source_kind,
+            source_uri=source_uri,
+            content_type=content_type,
+        )
         return job
 
     async def mark_processing(self, job_id: UUID) -> None:
@@ -113,6 +119,9 @@ class MemoryIngestionRepository(IngestionRepository):
 
     async def get_video_transcript(self, video_id: UUID) -> dict[str, object] | None:
         return self.transcripts.get(video_id)
+
+    async def get_video_media(self, video_id: UUID) -> VideoMedia | None:
+        return self.media.get(video_id)
 
 
 class MemoryUploadStorage:

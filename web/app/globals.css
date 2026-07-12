@@ -235,6 +235,13 @@ dd {
   color: #62625d;
 }
 
+.clipPreview {
+  background: #000000;
+  display: block;
+  max-height: 360px;
+  width: 100%;
+}
+
 @media (max-width: 900px) {
   .graphEditor {
     grid-template-columns: 1fr;

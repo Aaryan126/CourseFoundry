@@ -1,11 +1,13 @@
+from pathlib import Path
 from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, UploadFile
+from fastapi.responses import FileResponse, RedirectResponse, Response
 from pydantic import BaseModel, HttpUrl
 
 from app.dependencies import get_ingestion_service
-from app.ingestion.models import IngestionJob
+from app.ingestion.models import IngestionJob, SourceKind
 from app.ingestion.service import IngestionService
 
 router = APIRouter(prefix="/videos", tags=["videos"])
@@ -76,6 +78,27 @@ async def get_video_transcript(
     if transcript is None:
         raise HTTPException(status_code=404, detail="Transcript not found.")
     return transcript
+
+
+@router.get("/{video_id}/media")
+async def get_video_media(
+    video_id: UUID,
+    service: IngestionServiceDependency,
+) -> Response:
+    media = await service.get_video_media(video_id)
+    if media is None:
+        raise HTTPException(status_code=404, detail="Video media not found.")
+    if media.source_kind == SourceKind.URL:
+        return RedirectResponse(media.source_uri)
+
+    path = Path(media.source_uri)
+    if not path.exists() or not path.is_file():
+        raise HTTPException(status_code=404, detail="Local video media not found.")
+    return FileResponse(
+        path,
+        media_type=media.content_type or "application/octet-stream",
+        filename=path.name,
+    )
 
 
 def _job_response(job: IngestionJob) -> IngestionJobResponse:

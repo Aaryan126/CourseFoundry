@@ -6,7 +6,13 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
 from app.asr.base import Transcript
-from app.ingestion.models import IngestionJob, IngestionJobStatus, SourceKind, transcript_to_json
+from app.ingestion.models import (
+    IngestionJob,
+    IngestionJobStatus,
+    SourceKind,
+    VideoMedia,
+    transcript_to_json,
+)
 from app.ingestion.repository import IngestionRepository
 
 
@@ -126,6 +132,31 @@ class PostgresIngestionRepository(IngestionRepository):
                 return None
             transcript = row["transcript"]
             return transcript if isinstance(transcript, dict) else None
+
+    async def get_video_media(self, video_id: UUID) -> VideoMedia | None:
+        async with await psycopg.AsyncConnection.connect(
+            self._database_url,
+            row_factory=dict_row,
+        ) as conn:
+            row = await (
+                await conn.execute(
+                    """
+                    select source_kind, source_uri, source_metadata
+                    from videos
+                    where id = %s
+                    """,
+                    (video_id,),
+                )
+            ).fetchone()
+            if row is None:
+                return None
+            metadata = row["source_metadata"] if isinstance(row["source_metadata"], dict) else {}
+            content_type = metadata.get("content_type")
+            return VideoMedia(
+                source_kind=SourceKind(str(row["source_kind"])),
+                source_uri=str(row["source_uri"]),
+                content_type=str(content_type) if content_type else None,
+            )
 
     async def _ensure_dev_course(self, conn: psycopg.AsyncConnection[dict[str, Any]]) -> UUID:
         user_row = await (

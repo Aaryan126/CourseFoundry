@@ -44,6 +44,35 @@ def test_upload_endpoint_processes_fixture_video_and_persists_transcript(tmp_pat
         app.dependency_overrides.clear()
 
 
+def test_uploaded_video_media_is_available_for_clip_preview(tmp_path: Path) -> None:
+    media_path = tmp_path / "lecture.mp4"
+    media_path.write_bytes(b"fake media")
+    service = IngestionService(
+        repository=MemoryIngestionRepository(),
+        asr_provider=StaticASRProvider(),
+        upload_storage=MemoryUploadStorage(media_path),
+        url_fetcher=NoopUrlFetcher(media_path),
+    )
+    app.dependency_overrides[get_ingestion_service] = lambda: service
+    client = TestClient(app)
+
+    try:
+        response = client.post(
+            "/videos/upload",
+            files={"file": ("lecture.mp4", b"fake media", "video/mp4")},
+        )
+        assert response.status_code == 202
+        video_id = response.json()["video_id"]
+
+        media_response = client.get(f"/videos/{video_id}/media")
+
+        assert media_response.status_code == 200
+        assert media_response.content == b"fake media"
+        assert media_response.headers["content-type"].startswith("video/mp4")
+    finally:
+        app.dependency_overrides.clear()
+
+
 def test_upload_endpoint_rejects_unsupported_file_type(tmp_path: Path) -> None:
     media_path = tmp_path / "lecture.bin"
     media_path.write_bytes(b"not media")
