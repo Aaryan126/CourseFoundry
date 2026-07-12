@@ -15,7 +15,7 @@ from app.clips.models import (
     ClipType,
 )
 from app.clips.repository import ClipRepository
-from app.clips.service import ClipService, ClipValidationError
+from app.clips.service import ClipService, ClipValidationError, normalize_snapped_overlaps
 from app.segmentation.models import TranscriptWord
 
 
@@ -135,6 +135,44 @@ def test_boundary_snapper_rejects_mid_word_cleanliness_regressions() -> None:
     assert snapped.start_seconds == 0.0
     assert snapped.end_seconds == 20.0
     assert is_clean_boundary(snapped.start_seconds, snapped.end_seconds, words)
+
+
+def test_normalize_snapped_overlaps_moves_next_start_to_clean_previous_end() -> None:
+    concept_id = uuid4()
+    words = _words()
+    normalized = normalize_snapped_overlaps(
+        (
+            ClipProposal(
+                title="First",
+                start_seconds=0,
+                end_seconds=10,
+                type=ClipType.DEFINITION,
+                difficulty="introductory",
+                concept_ids=(concept_id,),
+                rationale="First sentence.",
+                confidence=0.9,
+            ),
+            ClipProposal(
+                title="Second",
+                start_seconds=7,
+                end_seconds=20,
+                type=ClipType.EXPLANATION,
+                difficulty="standard",
+                concept_ids=(concept_id,),
+                rationale="Second sentence.",
+                confidence=0.9,
+            ),
+        ),
+        words,
+    )
+
+    assert normalized[0].start_seconds == 0
+    assert normalized[0].end_seconds == 10
+    assert normalized[1].start_seconds == 10
+    assert normalized[1].end_seconds == 20
+    assert all(
+        is_clean_boundary(clip.start_seconds, clip.end_seconds, words) for clip in normalized
+    )
 
 
 class StaticClipAgent(ClipExtractionAgent):

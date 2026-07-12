@@ -8,6 +8,7 @@ from app.clips.boundaries import (
 )
 from app.clips.models import Clip, ClipContext, ClipFlag, ClipProposal
 from app.clips.repository import ClipRepository
+from app.segmentation.models import TranscriptWord
 
 GAP_TOLERANCE_SECONDS = 5.0
 OVERLAP_TOLERANCE_SECONDS = 1.0
@@ -84,8 +85,42 @@ def _clean_and_validate_proposals(
         if not is_clean_boundary(snapped.start_seconds, snapped.end_seconds, words):
             raise ClipValidationError("Clip boundary is not aligned to transcript word timestamps.")
         clean.append(snapped)
-    validate_clip_coverage(tuple(clean), topic.start_seconds, topic.end_seconds)
-    return tuple(sorted(clean, key=lambda item: item.start_seconds))
+    normalized = normalize_snapped_overlaps(tuple(clean), words)
+    validate_clip_coverage(normalized, topic.start_seconds, topic.end_seconds)
+    return normalized
+
+
+def normalize_snapped_overlaps(
+    proposals: tuple[ClipProposal, ...],
+    words: tuple[TranscriptWord, ...],
+) -> tuple[ClipProposal, ...]:
+    normalized: list[ClipProposal] = []
+    for proposal in sorted(proposals, key=lambda item: item.start_seconds):
+        if not normalized:
+            normalized.append(proposal)
+            continue
+        previous = normalized[-1]
+        if proposal.start_seconds < previous.end_seconds:
+            proposal = ClipProposal(
+                title=proposal.title,
+                start_seconds=previous.end_seconds,
+                end_seconds=proposal.end_seconds,
+                type=proposal.type,
+                difficulty=proposal.difficulty,
+                concept_ids=proposal.concept_ids,
+                rationale=proposal.rationale,
+                confidence=proposal.confidence,
+            )
+        if proposal.end_seconds <= proposal.start_seconds:
+            continue
+        if not is_clean_boundary(proposal.start_seconds, proposal.end_seconds, words):
+            raise ClipValidationError("Clip boundary is not aligned to transcript word timestamps.")
+        normalized.append(proposal)
+    if not normalized:
+        raise ClipValidationError(
+            "Clip extraction produced no usable clips after boundary snapping."
+        )
+    return tuple(normalized)
 
 
 def validate_clip_coverage(
