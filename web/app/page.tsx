@@ -29,6 +29,13 @@ import {
 } from "./clipReview";
 import { clipPreviewUrl } from "./clipPreview";
 import {
+  dashboardActionScopeLabel,
+  dashboardColdStartMessage,
+  dashboardSignalRecommendedAction,
+  dashboardSignalSummary,
+  dashboardSignalTitle,
+} from "./dashboardReview";
+import {
   clipForRoute,
   masterySummary,
   routeTone,
@@ -147,6 +154,25 @@ type RouteDecision = {
   dashboard_signal_id: string | null;
 };
 
+type DashboardSignal = {
+  id: string;
+  course_id: string;
+  type: "stuck_cohort" | "underperforming_content" | "graph_drift";
+  related_entity_type: string;
+  related_entity_id: string;
+  status: "open" | "accepted" | "edited" | "dismissed";
+  ai_diagnosis: Record<string, unknown>;
+  instructor_action: Record<string, unknown> | null;
+};
+
+type DashboardSummary = {
+  course_id: string;
+  learner_count: number;
+  attempt_count: number;
+  not_enough_data: boolean;
+  signals: DashboardSignal[];
+};
+
 const pipelineBaseUrl =
   process.env.NEXT_PUBLIC_PIPELINE_BASE_URL ?? "http://localhost:8000";
 
@@ -166,6 +192,12 @@ export default function HomePage() {
   const [demoLearnerId, setDemoLearnerId] = useState<string | null>(null);
   const [routeDecision, setRouteDecision] = useState<RouteDecision | null>(null);
   const [learnerProgress, setLearnerProgress] = useState<LearnerProgress[]>([]);
+  const [dashboardSummary, setDashboardSummary] = useState<DashboardSummary | null>(null);
+  const [dashboardNotes, setDashboardNotes] = useState<Record<string, string>>({});
+  const [dashboardRetroactive, setDashboardRetroactive] = useState<Record<string, boolean>>({});
+  const [overrideLearnerId, setOverrideLearnerId] = useState("");
+  const [overrideConceptId, setOverrideConceptId] = useState("");
+  const [overrideAction, setOverrideAction] = useState<"skip_ahead" | "send_back">("send_back");
   const [activeLearnerTopicId, setActiveLearnerTopicId] = useState<string | null>(null);
   const [conceptDrafts, setConceptDrafts] = useState<Record<string, ConceptDraft>>({});
   const [mergeSourceId, setMergeSourceId] = useState("");
@@ -243,6 +275,7 @@ export default function HomePage() {
     setDemoLearnerId(null);
     setRouteDecision(null);
     setLearnerProgress([]);
+    setDashboardSummary(null);
     setActiveLearnerTopicId(null);
     const formData = new FormData();
     formData.append("file", selectedFile);
@@ -265,6 +298,7 @@ export default function HomePage() {
     setDemoLearnerId(null);
     setRouteDecision(null);
     setLearnerProgress([]);
+    setDashboardSummary(null);
     setActiveLearnerTopicId(null);
     await createJob(`${pipelineBaseUrl}/videos/url`, {
       method: "POST",
@@ -310,6 +344,7 @@ export default function HomePage() {
         if (nextJob.course_id) {
           await loadGraph(nextJob.course_id);
           await loadRoutingPolicies(nextJob.course_id);
+          await loadDashboard(nextJob.course_id);
         }
       }
     }
@@ -598,6 +633,11 @@ export default function HomePage() {
     );
     setMergeSourceId(nextGraph.concepts[0]?.id ?? "");
     setMergeTargetId(nextGraph.concepts[1]?.id ?? "");
+    setOverrideConceptId(
+      nextGraph.concepts.find(
+        (concept) => concept.review_status === "accepted" || concept.review_status === "edited",
+      )?.id ?? "",
+    );
     setNewEdge((current) => ({
       ...current,
       from_concept_id: nextGraph.concepts[0]?.id ?? "",
@@ -870,6 +910,7 @@ export default function HomePage() {
     }
     const body = (await response.json()) as { learner_id: string };
     setDemoLearnerId(body.learner_id);
+    setOverrideLearnerId(body.learner_id);
     setRouteDecision(null);
     await loadLearnerProgress(body.learner_id);
   }
@@ -905,6 +946,7 @@ export default function HomePage() {
     }
     setRouteDecision((await response.json()) as RouteDecision);
     await loadLearnerProgress(demoLearnerId);
+    if (job?.course_id) await loadDashboard(job.course_id);
   }
 
   async function loadLearnerProgress(learnerId: string) {
@@ -917,6 +959,85 @@ export default function HomePage() {
       return;
     }
     setLearnerProgress((await response.json()) as LearnerProgress[]);
+  }
+
+  async function loadDashboard(courseId: string) {
+    const response = await fetch(`${pipelineBaseUrl}/courses/${courseId}/dashboard`);
+    if (!response.ok) {
+      setMessage(`Dashboard refresh failed with ${response.status}.`);
+      return;
+    }
+    setDashboardSummary((await response.json()) as DashboardSummary);
+  }
+
+  async function resolveDashboardSignal(
+    signalId: string,
+    action: "accept" | "edit" | "dismiss",
+  ) {
+    const note = dashboardNotes[signalId]?.trim() || null;
+    const retroactive = Boolean(dashboardRetroactive[signalId]);
+    const endpoint =
+      action === "edit"
+        ? `${pipelineBaseUrl}/dashboard/signals/${signalId}`
+        : `${pipelineBaseUrl}/dashboard/signals/${signalId}/${action}`;
+    const response = await fetch(endpoint, {
+      method: action === "edit" ? "PATCH" : "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: action === "accept" ? "accept_ai_suggestion" : action,
+        note,
+        retroactive,
+      }),
+    });
+    if (!response.ok) {
+      const body = await response.json().catch(() => null);
+      setMessage(body?.detail ?? `Dashboard action failed with ${response.status}.`);
+      return;
+    }
+    setMessage(
+      `${action === "dismiss" ? "Dismissed" : "Applied"} dashboard signal; ${
+        retroactive
+          ? "retroactively reprocessed in-progress learners"
+          : "applies going forward"
+      }.`,
+    );
+    if (job?.course_id) {
+      await loadDashboard(job.course_id);
+      await loadGraph(job.course_id);
+      await loadRoutingPolicies(job.course_id);
+    }
+    if (job?.video_id) {
+      await loadClips(job.video_id);
+      await loadQuestions(job.video_id);
+    }
+  }
+
+  async function submitLearnerOverride(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!job?.course_id || !overrideLearnerId || !overrideConceptId) {
+      setMessage("Choose a learner id and reviewed concept before applying an override.");
+      return;
+    }
+    const response = await fetch(
+      `${pipelineBaseUrl}/courses/${job.course_id}/dashboard/learner-override`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          learner_id: overrideLearnerId,
+          concept_id: overrideConceptId,
+          action: overrideAction,
+          note: "Manual instructor dashboard override.",
+        }),
+      },
+    );
+    if (!response.ok) {
+      const body = await response.json().catch(() => null);
+      setMessage(body?.detail ?? `Learner override failed with ${response.status}.`);
+      return;
+    }
+    setMessage("Learner override applied to this learner only.");
+    await loadLearnerProgress(overrideLearnerId);
   }
 
   function setRoutingPoliciesState(nextPolicies: RoutingPolicy[]) {
@@ -2090,6 +2211,166 @@ export default function HomePage() {
               </div>
             </aside>
           </div>
+        </section>
+      ) : null}
+
+      {job?.course_id ? (
+        <section className="panel">
+          <div className="jobHeader">
+            <h2>Instructor Dashboard</h2>
+            <button type="button" onClick={() => loadDashboard(job.course_id!)}>
+              Refresh signals
+            </button>
+          </div>
+
+          {dashboardSummary ? (
+            <>
+              <div className="dashboardMetrics">
+                <article>
+                  <strong>{dashboardSummary.learner_count}</strong>
+                  <span>Learners</span>
+                </article>
+                <article>
+                  <strong>{dashboardSummary.attempt_count}</strong>
+                  <span>Attempts</span>
+                </article>
+                <article>
+                  <strong>{dashboardSummary.signals.length}</strong>
+                  <span>Open signals</span>
+                </article>
+              </div>
+
+              {dashboardColdStartMessage(dashboardSummary) ? (
+                <div className="coverageWarning" role="status">
+                  <strong>Not enough data yet</strong>
+                  <p>{dashboardColdStartMessage(dashboardSummary)}</p>
+                </div>
+              ) : null}
+
+              <div className="topicList">
+                {dashboardSummary.signals.map((signal) => {
+                  const retroactive = Boolean(dashboardRetroactive[signal.id]);
+                  return (
+                    <article className="topicCard" key={signal.id}>
+                      <div className="topicHeader">
+                        <strong>{dashboardSignalTitle(signal)}</strong>
+                        <span>{signal.type.replaceAll("_", " ")}</span>
+                      </div>
+                      <p>{dashboardSignalSummary(signal)}</p>
+                      <p className="evidence">
+                        Recommended: {dashboardSignalRecommendedAction(signal)}
+                      </p>
+                      <dl>
+                        <div>
+                          <dt>Related entity</dt>
+                          <dd>
+                            {signal.related_entity_type}: {signal.related_entity_id}
+                          </dd>
+                        </div>
+                      </dl>
+                      <label>
+                        Instructor note
+                        <textarea
+                          value={dashboardNotes[signal.id] ?? ""}
+                          onChange={(event) =>
+                            setDashboardNotes((current) => ({
+                              ...current,
+                              [signal.id]: event.target.value,
+                            }))
+                          }
+                          placeholder="Optional edit, rationale, or implementation note"
+                        />
+                      </label>
+                      <label className="inlineChoice">
+                        <input
+                          checked={retroactive}
+                          type="checkbox"
+                          onChange={(event) =>
+                            setDashboardRetroactive((current) => ({
+                              ...current,
+                              [signal.id]: event.target.checked,
+                            }))
+                          }
+                        />
+                        {dashboardActionScopeLabel(retroactive)}
+                      </label>
+                      <div className="actions">
+                        <button
+                          type="button"
+                          onClick={() => resolveDashboardSignal(signal.id, "accept")}
+                        >
+                          Accept AI suggestion
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => resolveDashboardSignal(signal.id, "edit")}
+                        >
+                          Edit manually
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => resolveDashboardSignal(signal.id, "dismiss")}
+                        >
+                          Dismiss
+                        </button>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            </>
+          ) : (
+            <p className="evidence">
+              Refresh signals to compute cohort, content, graph-drift, and stuck-loop
+              dashboard problems from current learner data.
+            </p>
+          )}
+
+          {graph ? (
+            <form className="manualTopic" onSubmit={submitLearnerOverride}>
+              <h3>Manual Learner Override</h3>
+              <label>
+                Learner id
+                <input
+                  value={overrideLearnerId}
+                  onChange={(event) => setOverrideLearnerId(event.target.value)}
+                  placeholder="Paste learner UUID"
+                />
+              </label>
+              <label>
+                Concept
+                <select
+                  value={overrideConceptId}
+                  onChange={(event) => setOverrideConceptId(event.target.value)}
+                >
+                  {graph.concepts
+                    .filter(
+                      (concept) =>
+                        concept.review_status === "accepted" ||
+                        concept.review_status === "edited",
+                    )
+                    .map((concept) => (
+                      <option key={concept.id} value={concept.id}>
+                        {concept.name}
+                      </option>
+                    ))}
+                </select>
+              </label>
+              <label>
+                Override action
+                <select
+                  value={overrideAction}
+                  onChange={(event) =>
+                    setOverrideAction(event.target.value as "skip_ahead" | "send_back")
+                  }
+                >
+                  <option value="send_back">Send back for remediation</option>
+                  <option value="skip_ahead">Skip ahead / mark mastered</option>
+                </select>
+              </label>
+              <button type="submit">Apply learner override</button>
+            </form>
+          ) : null}
         </section>
       ) : null}
     </main>

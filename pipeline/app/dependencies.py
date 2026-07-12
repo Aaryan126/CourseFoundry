@@ -8,6 +8,8 @@ from app.clips.factory import build_clip_extraction_agent
 from app.clips.postgres_repository import PostgresClipRepository
 from app.clips.service import ClipService
 from app.config import Settings, get_settings
+from app.dashboard.postgres_repository import PostgresDashboardRepository
+from app.dashboard.service import DashboardService
 from app.graph.factory import build_concept_graph_agent
 from app.graph.review_postgres_repository import PostgresConceptGraphRepository
 from app.graph.review_service import ConceptGraphService
@@ -100,3 +102,13 @@ def get_routing_service() -> RoutingService:
 
 def build_routing_service(settings: Settings) -> RoutingService:
     return RoutingService(repository=PostgresRoutingRepository(settings.database_url))
+
+
+@lru_cache
+def get_dashboard_service() -> DashboardService:
+    settings = get_settings()
+    return build_dashboard_service(settings)
+
+
+def build_dashboard_service(settings: Settings) -> DashboardService:
+    return DashboardService(repository=PostgresDashboardRepository(settings.database_url))

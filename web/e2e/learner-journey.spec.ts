@@ -149,6 +149,18 @@ test("learner journey covers remediation and advancement branches", async ({ pag
   await page.route(`${pipeline}/courses/course-1/routing/policies`, async (route) => {
     await route.fulfill({ contentType: "application/json", body: JSON.stringify([]) });
   });
+  await page.route(`${pipeline}/courses/course-1/dashboard`, async (route) => {
+    await route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify({
+        course_id: "course-1",
+        learner_count: 1,
+        attempt_count: 0,
+        not_enough_data: false,
+        signals: [],
+      }),
+    });
+  });
   await page.route(`${pipeline}/courses/course-1/routing/demo-learner`, async (route) => {
     await route.fulfill({
       contentType: "application/json",

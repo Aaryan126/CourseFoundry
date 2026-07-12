@@ -115,6 +115,38 @@ dd {
   gap: 0.5rem;
 }
 
+.inlineChoice {
+  align-items: center;
+  display: flex;
+  gap: 0.5rem;
+}
+
+.inlineChoice input {
+  width: auto;
+}
+
+.dashboardMetrics {
+  display: grid;
+  gap: 0.75rem;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  margin-top: 1rem;
+}
+
+.dashboardMetrics article {
+  border: 1px solid #d8d8d2;
+  display: grid;
+  gap: 0.25rem;
+  padding: 0.75rem;
+}
+
+.dashboardMetrics strong {
+  font-size: 1.4rem;
+}
+
+.dashboardMetrics span {
+  color: #62625d;
+}
+
 .topicList {
   display: grid;
   gap: 0.9rem;
