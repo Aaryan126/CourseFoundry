@@ -29,6 +29,12 @@ import {
 } from "./clipReview";
 import { clipPreviewUrl } from "./clipPreview";
 import { acceptButtonDisabled, acceptButtonLabel } from "./reviewState";
+import {
+  defaultRoutingPolicyDraft,
+  policyLabel,
+  routingPolicyValidationError,
+  type RoutingPolicyDraft,
+} from "./routingPolicy";
 import { detectCoverageGaps } from "./topicCoverage";
 import { graphGenerationBlockedReason, reviewedTopicCount } from "./topicReview";
 
@@ -122,6 +128,19 @@ type Question = {
   remediation_rules: RemediationRule[];
 };
 
+type RoutingPolicy = RoutingPolicyDraft & {
+  concept_id: string | null;
+};
+
+type RouteDecision = {
+  action: string;
+  mastery_state: string;
+  why: string;
+  target_concept_id: string | null;
+  target_clip_id: string | null;
+  dashboard_signal_id: string | null;
+};
+
 const pipelineBaseUrl =
   process.env.NEXT_PUBLIC_PIPELINE_BASE_URL ?? "http://localhost:8000";
 
@@ -134,8 +153,12 @@ export default function HomePage() {
   const [graph, setGraph] = useState<GraphResponse | null>(null);
   const [clips, setClips] = useState<Clip[]>([]);
   const [questions, setQuestions] = useState<Question[]>([]);
+  const [routingPolicies, setRoutingPolicies] = useState<RoutingPolicy[]>([]);
   const [clipNotes, setClipNotes] = useState<Record<string, string>>({});
   const [questionDrafts, setQuestionDrafts] = useState<Record<string, QuestionDraft>>({});
+  const [policyDrafts, setPolicyDrafts] = useState<Record<string, RoutingPolicyDraft>>({});
+  const [demoLearnerId, setDemoLearnerId] = useState<string | null>(null);
+  const [routeDecision, setRouteDecision] = useState<RouteDecision | null>(null);
   const [conceptDrafts, setConceptDrafts] = useState<Record<string, ConceptDraft>>({});
   const [mergeSourceId, setMergeSourceId] = useState("");
   const [mergeTargetId, setMergeTargetId] = useState("");
@@ -194,6 +217,9 @@ export default function HomePage() {
     setGraph(null);
     setClips([]);
     setQuestions([]);
+    setRoutingPolicies([]);
+    setDemoLearnerId(null);
+    setRouteDecision(null);
     const formData = new FormData();
     formData.append("file", selectedFile);
     await createJob(`${pipelineBaseUrl}/videos/upload`, {
@@ -211,6 +237,9 @@ export default function HomePage() {
     setGraph(null);
     setClips([]);
     setQuestions([]);
+    setRoutingPolicies([]);
+    setDemoLearnerId(null);
+    setRouteDecision(null);
     await createJob(`${pipelineBaseUrl}/videos/url`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -252,7 +281,10 @@ export default function HomePage() {
         await loadTopics(nextJob.video_id);
         await loadClips(nextJob.video_id);
         await loadQuestions(nextJob.video_id);
-        if (nextJob.course_id) await loadGraph(nextJob.course_id);
+        if (nextJob.course_id) {
+          await loadGraph(nextJob.course_id);
+          await loadRoutingPolicies(nextJob.course_id);
+        }
       }
     }
   }
@@ -761,6 +793,114 @@ export default function HomePage() {
     } catch {
       setMessage(`Question ${label} must be valid JSON.`);
       return null;
+    }
+  }
+
+  async function loadRoutingPolicies(courseId: string) {
+    const response = await fetch(`${pipelineBaseUrl}/courses/${courseId}/routing/policies`);
+    if (!response.ok) {
+      setMessage(`Routing policy refresh failed with ${response.status}.`);
+      return;
+    }
+    setRoutingPoliciesState((await response.json()) as RoutingPolicy[]);
+  }
+
+  async function saveRoutingPolicy(conceptId: string) {
+    if (!job?.course_id) return;
+    const draft = policyDrafts[conceptId] ?? defaultRoutingPolicyDraft();
+    const validationError = routingPolicyValidationError(draft);
+    if (validationError) {
+      setMessage(validationError);
+      return;
+    }
+    setMessage(null);
+    const response = await fetch(
+      `${pipelineBaseUrl}/courses/${job.course_id}/routing/policies/${conceptId}`,
+      {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(draft),
+      },
+    );
+    if (!response.ok) {
+      const body = await response.json().catch(() => null);
+      setMessage(body?.detail ?? `Routing policy save failed with ${response.status}.`);
+      return;
+    }
+    upsertRoutingPolicy((await response.json()) as RoutingPolicy);
+  }
+
+  async function createDemoLearner() {
+    if (!job?.course_id) return;
+    setMessage(null);
+    const response = await fetch(
+      `${pipelineBaseUrl}/courses/${job.course_id}/routing/demo-learner`,
+      { method: "POST" },
+    );
+    if (!response.ok) {
+      const body = await response.json().catch(() => null);
+      setMessage(body?.detail ?? `Demo learner creation failed with ${response.status}.`);
+      return;
+    }
+    const body = (await response.json()) as { learner_id: string };
+    setDemoLearnerId(body.learner_id);
+    setRouteDecision(null);
+  }
+
+  async function submitLearnerAttempt(
+    questionId: string,
+    correctness: boolean,
+    confidence: number,
+    wrongAnswerPattern: string | null = null,
+  ) {
+    if (!demoLearnerId) {
+      setMessage("Create a demo learner before submitting attempts.");
+      return;
+    }
+    setMessage(null);
+    const response = await fetch(
+      `${pipelineBaseUrl}/learners/${demoLearnerId}/questions/${questionId}/attempt`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          answer: { answer: correctness ? "demo-correct" : "demo-incorrect" },
+          correctness,
+          confidence,
+          wrong_answer_pattern: wrongAnswerPattern,
+        }),
+      },
+    );
+    if (!response.ok) {
+      const body = await response.json().catch(() => null);
+      setMessage(body?.detail ?? `Learner attempt failed with ${response.status}.`);
+      return;
+    }
+    setRouteDecision((await response.json()) as RouteDecision);
+  }
+
+  function setRoutingPoliciesState(nextPolicies: RoutingPolicy[]) {
+    setRoutingPolicies(nextPolicies);
+    setPolicyDrafts((current) => ({
+      ...current,
+      ...Object.fromEntries(
+        nextPolicies
+          .filter((policy) => policy.concept_id)
+          .map((policy) => [policy.concept_id!, policyToDraft(policy)]),
+      ),
+    }));
+  }
+
+  function upsertRoutingPolicy(policy: RoutingPolicy) {
+    setRoutingPolicies((current) => [
+      ...current.filter((item) => item.concept_id !== policy.concept_id),
+      policy,
+    ]);
+    if (policy.concept_id) {
+      setPolicyDrafts((current) => ({
+        ...current,
+        [policy.concept_id!]: policyToDraft(policy),
+      }));
     }
   }
 
@@ -1580,6 +1720,197 @@ export default function HomePage() {
           </div>
         </section>
       ) : null}
+
+      {job?.course_id && graph ? (
+        <section className="panel">
+          <div className="jobHeader">
+            <h2>Routing Policy</h2>
+            <div className="actions">
+              <button type="button" onClick={() => loadRoutingPolicies(job.course_id!)}>
+                Refresh
+              </button>
+            </div>
+          </div>
+
+          <div className="topicList">
+            {graph.concepts
+              .filter(
+                (concept) =>
+                  concept.review_status === "accepted" || concept.review_status === "edited",
+              )
+              .map((concept) => {
+                const draft = policyDrafts[concept.id] ?? defaultRoutingPolicyDraft();
+                const saved =
+                  routingPolicies.find((policy) => policy.concept_id === concept.id) ?? null;
+                return (
+                  <article className="topicCard" key={concept.id}>
+                    <div className="topicHeader">
+                      <strong>{concept.name}</strong>
+                      <span>{saved ? "custom" : "default"}</span>
+                    </div>
+                    <p>{policyLabel(draft)}</p>
+                    <div className="timeGrid">
+                      <label>
+                        Confidence threshold
+                        <input
+                          min="1"
+                          max="4"
+                          step="1"
+                          type="number"
+                          value={draft.confidence_threshold}
+                          onChange={(event) =>
+                            setPolicyDrafts((current) => ({
+                              ...current,
+                              [concept.id]: {
+                                ...draft,
+                                confidence_threshold: Number(event.target.value),
+                              },
+                            }))
+                          }
+                        />
+                      </label>
+                      <label>
+                        Correct attempts
+                        <input
+                          min="1"
+                          step="1"
+                          type="number"
+                          value={draft.correct_attempts_for_mastery}
+                          onChange={(event) =>
+                            setPolicyDrafts((current) => ({
+                              ...current,
+                              [concept.id]: {
+                                ...draft,
+                                correct_attempts_for_mastery: Number(event.target.value),
+                              },
+                            }))
+                          }
+                        />
+                      </label>
+                      <label>
+                        Max remediation attempts
+                        <input
+                          min="0"
+                          step="1"
+                          type="number"
+                          value={draft.max_remediation_attempts}
+                          onChange={(event) =>
+                            setPolicyDrafts((current) => ({
+                              ...current,
+                              [concept.id]: {
+                                ...draft,
+                                max_remediation_attempts: Number(event.target.value),
+                              },
+                            }))
+                          }
+                        />
+                      </label>
+                    </div>
+                    <label>
+                      Advancement mode
+                      <select
+                        value={draft.advancement_mode}
+                        onChange={(event) =>
+                          setPolicyDrafts((current) => ({
+                            ...current,
+                            [concept.id]: {
+                              ...draft,
+                              advancement_mode: event.target.value as RoutingPolicyDraft["advancement_mode"],
+                            },
+                          }))
+                        }
+                      >
+                        <option value="require_mastery">Require mastery</option>
+                        <option value="allow_partial_understanding">
+                          Allow partial understanding
+                        </option>
+                      </select>
+                    </label>
+                    <button type="button" onClick={() => saveRoutingPolicy(concept.id)}>
+                      Save policy
+                    </button>
+                  </article>
+                );
+              })}
+          </div>
+        </section>
+      ) : null}
+
+      {questions.some((question) => question.review_status === "accepted" || question.review_status === "edited") ? (
+        <section className="panel">
+          <div className="jobHeader">
+            <h2>Learner Routing Simulator</h2>
+            <button type="button" onClick={createDemoLearner}>
+              {demoLearnerId ? "Create new learner" : "Create demo learner"}
+            </button>
+          </div>
+
+          {demoLearnerId ? <p>Demo learner: {demoLearnerId}</p> : null}
+          {routeDecision ? (
+            <div className="coverageWarning" role="status">
+              <strong>{routeDecision.action.replaceAll("_", " ")}</strong>
+              <p>{routeDecision.why}</p>
+              <p>Mastery state: {routeDecision.mastery_state}</p>
+              {routeDecision.target_concept_id ? (
+                <p>Target concept: {routeDecision.target_concept_id}</p>
+              ) : null}
+              {routeDecision.target_clip_id ? (
+                <p>Target clip: {routeDecision.target_clip_id}</p>
+              ) : null}
+              {routeDecision.dashboard_signal_id ? (
+                <p>Instructor signal: {routeDecision.dashboard_signal_id}</p>
+              ) : null}
+            </div>
+          ) : null}
+
+          <div className="topicList">
+            {questions
+              .filter(
+                (question) =>
+                  question.review_status === "accepted" || question.review_status === "edited",
+              )
+              .map((question) => {
+                const topic = topics.find((item) => item.id === question.topic_id);
+                const firstPattern =
+                  question.remediation_rules[0]?.wrong_answer_pattern ?? "incorrect";
+                return (
+                  <article className="topicCard" key={question.id}>
+                    <div className="topicHeader">
+                      <strong>{topic?.title ?? "Untitled topic"}</strong>
+                      <span>{question.type.replaceAll("_", " ")}</span>
+                    </div>
+                    <p>{question.body}</p>
+                    <div className="actions">
+                      <button
+                        disabled={!demoLearnerId}
+                        type="button"
+                        onClick={() => submitLearnerAttempt(question.id, true, 4)}
+                      >
+                        Correct + confident
+                      </button>
+                      <button
+                        disabled={!demoLearnerId}
+                        type="button"
+                        onClick={() => submitLearnerAttempt(question.id, true, 2)}
+                      >
+                        Correct + unsure
+                      </button>
+                      <button
+                        disabled={!demoLearnerId}
+                        type="button"
+                        onClick={() =>
+                          submitLearnerAttempt(question.id, false, 1, firstPattern)
+                        }
+                      >
+                        Incorrect
+                      </button>
+                    </div>
+                  </article>
+                );
+              })}
+          </div>
+        </section>
+      ) : null}
     </main>
   );
 }
@@ -1630,6 +1961,15 @@ function questionToDraft(question: Question): QuestionDraft {
       null,
       2,
     ),
+  };
+}
+
+function policyToDraft(policy: RoutingPolicy): RoutingPolicyDraft {
+  return {
+    confidence_threshold: policy.confidence_threshold,
+    correct_attempts_for_mastery: policy.correct_attempts_for_mastery,
+    advancement_mode: policy.advancement_mode,
+    max_remediation_attempts: policy.max_remediation_attempts,
   };
 }
 

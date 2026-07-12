@@ -6,7 +6,7 @@
 
 ## Current Phase
 
-**Active phase:** Phase 5 — Assessment Generation + Approve/Edit UI
+**Active phase:** Phase 6 — Adaptive Learning Path Engine
 **Status:** Automated tests passing / awaiting human confirmation
 **Last updated:** 2026-07-12
 
@@ -21,8 +21,8 @@
 | 2 — Segmentation + editable outline | Complete | Yes | Yes | User confirmed Phase 2 human checklist; coverage-gap UX blocker fixed before completion. |
 | 3 — Concept graph + graph editor | Complete | Yes | Yes | User confirmed Phase 3 human checklist passed on 2026-07-12; graph structure held up reasonably well, edit interactions were usable, and full graph view stayed usable in current test scale. |
 | 4 — Clip extraction & tagging | Complete | Yes | Yes | User confirmed Phase 4 human checklist passed on 2026-07-12; preview player worked for spot checks, sampled clips met the no-mid-sentence quality bar, and flag/re-cut flow worked as expected. |
-| 5 — Assessment generation + approval UI | Automated tests passing / awaiting human confirmation | Yes | — | Reviewed-input assessment generation, question HITL review, remediation map validation, regenerate flow, and hard unapproved-question learner gate are built; awaiting user human checklist confirmation. |
-| 6 — Adaptive learning path engine | Not started | — | — | |
+| 5 — Assessment generation + approval UI | Complete | Yes | Yes | User confirmed Phase 5 human checklist passed on 2026-07-12; generated questions across several real topics met the tracked ~90%+ light-edit quality target, regenerate variants were meaningfully different/correct, and unapproved-question learner gate was verified as hard-blocking. |
+| 6 — Adaptive learning path engine | Automated tests passing / awaiting human confirmation | Yes | — | Autonomous per-learner routing, mastery transitions, instructor-configurable policies, remediation resolution, demo learner simulator, and stuck-loop instructor signals are built; awaiting user human checklist confirmation. |
 | 7 — Learner experience (player) | Not started | — | — | |
 | 8 — Instructor dashboard | Not started | — | — | |
 | 9 — Feedback loop hardening & traceability | Not started | — | — | |
@@ -71,6 +71,7 @@ Status values to use: `Not started`, `In progress`, `Automated tests passing / a
 - 2026-07-12: Phase 4 human testing found generated clip proposals can become overlapping after sentence/word boundary snapping, producing `Generated clips overlap too much`. Fixed by normalizing adjacent snapped boundaries to the previous clean end boundary and adding regression coverage.
 - 2026-07-12: Phase 4 spot-check quality note: boundary quality is now guarded by word-timestamp snapping and overlap normalization, but human review still needs to confirm the >95% no mid-sentence/mid-thought target on real videos. The inline preview addendum is being added specifically to make that quality check practical.
 - 2026-07-12: Phase 4 human test confirmed sampled generated clips held up against the >95% no-mid-sentence/no-mid-thought cut quality bar using the inline preview player. No specific bad cuts were reported during sign-off; continue logging concrete boundary misses as more real videos are tested.
+- 2026-07-12: Phase 5 human test quality metric: generated questions across several real topics needed only light edits roughly ~90%+ of the time, meeting the `prd.md` Section 10 tracked quality target for assessment generation. Continue tracking this rate across more courses rather than treating it as a one-off pass/fail.
 
 ---
 
@@ -137,6 +138,12 @@ Status values to use: `Not started`, `In progress`, `Automated tests passing / a
   - Assessment service validates remediation targets against usable reviewed clips and reviewed concepts before persistence.
   - Question review endpoints exist for generate, list by video, accept, edit, dismiss, regenerate, and learner-gate checks.
   - Learner gate endpoint hard-blocks topic visibility until the topic has an accepted or edited question.
+- Phase 6 routing backend is in progress:
+  - Pure routing policy evaluator covers correct/confident advance, correct/unsure reinforcement, incorrect remediation, and max-remediation stuck-loop branches.
+  - Routing service records learner attempts, updates per-concept mastery state, resolves eligible next concepts, resolves active remediation clips, and creates instructor-visible dashboard signals instead of looping indefinitely.
+  - Routing repository queries only accepted/edited concepts and accepted/edited prerequisite edges for graph eligibility.
+  - Learner remediation routing uses accepted/edited questions and remediation rules, accepted/edited concepts, and active clips only; flagged and superseded clips are excluded from learner routes.
+  - Routing API endpoints exist for learner attempt submission and instructor routing-policy list/update.
 
 ### Frontend
 - Minimal Next.js app exists in `/web`.
@@ -168,6 +175,10 @@ Status values to use: `Not started`, `In progress`, `Automated tests passing / a
   - Instructors can generate a question for a topic, review/edit the question body, question type, correct-answer JSON, confidence prompt, and remediation rules JSON.
   - Questions use the same Accept AI suggestion, Edit manually, Dismiss, and completed-state button pattern established in Phases 2 and 3, plus Regenerate.
   - The UI shows a per-topic learner-access gate status and keeps blocked topics visually explicit until a question is accepted or edited.
+- Phase 6 routing UI is in progress on the homepage:
+  - Routing Policy panel lists accepted/edited concepts and lets instructors configure confidence threshold, correct attempts for mastery, advancement mode, and max remediation attempts.
+  - Learner Routing Simulator creates a valid demo learner enrollment and submits correct/confident, correct/unsure, and incorrect attempts against accepted/edited questions.
+  - Simulator displays the autonomous route decision, mastery state, why-message, target concept/clip, and instructor signal id when a stuck-loop policy branch fires.
 
 ### Data model
 - Initial SQL migration exists at `/pipeline/migrations/001_initial_schema.sql`.
@@ -210,6 +221,18 @@ Status values to use: `Not started`, `In progress`, `Automated tests passing / a
   - `UV_CACHE_DIR=.uv-cache uv run mypy app`
   - `UV_CACHE_DIR=.uv-cache uv run pytest`
 - Phase 5 frontend tests added for assessment generation prerequisites and the accepted/edited-question learner-access gate.
+- Phase 6 backend tests added for deterministic routing branches, scripted learner sessions, active-clip remediation resolution, max-remediation stuck-signal creation, and routing API attempt/policy flows.
+- Phase 6 frontend tests added for routing-policy validation and advancement-mode labeling.
+- Verification passed after Phase 6 implementation on 2026-07-12:
+  - `npm run lint`
+  - `npm run typecheck`
+  - `npm run test`
+  - `UV_CACHE_DIR=.uv-cache uv run ruff check .`
+  - `UV_CACHE_DIR=.uv-cache uv run mypy app`
+  - `UV_CACHE_DIR=.uv-cache uv run pytest`
+  - `docker compose up --build -d`
+  - `docker compose ps` showed Postgres, pipeline, and web healthy.
+  - `npm run test:health` returned `web: ok` and `pipeline: ok`.
 - Verification passed for the Phase 5 frontend slice on 2026-07-12:
   - `npm run lint`
   - `npm run typecheck`

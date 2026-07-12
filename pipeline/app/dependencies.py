@@ -15,6 +15,8 @@ from app.ingestion.postgres_repository import PostgresIngestionRepository
 from app.ingestion.service import IngestionService
 from app.ingestion.storage import LocalUploadStorage
 from app.ingestion.url_fetcher import DirectUrlFetcher
+from app.routing.postgres_repository import PostgresRoutingRepository
+from app.routing.service import RoutingService
 from app.segmentation.factory import build_segmentation_agent
 from app.segmentation.postgres_repository import PostgresTopicRepository
 from app.segmentation.service import SegmentationService
@@ -88,3 +90,13 @@ def build_assessment_service(settings: Settings) -> AssessmentService:
         repository=PostgresAssessmentRepository(settings.database_url),
         agent=build_assessment_agent(settings),
     )
+
+
+@lru_cache
+def get_routing_service() -> RoutingService:
+    settings = get_settings()
+    return build_routing_service(settings)
+
+
+def build_routing_service(settings: Settings) -> RoutingService:
+    return RoutingService(repository=PostgresRoutingRepository(settings.database_url))

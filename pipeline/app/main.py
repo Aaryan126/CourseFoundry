@@ -6,6 +6,7 @@ from app.api.clips import router as clips_router
 from app.api.graph import router as graph_router
 from app.api.health import router as health_router
 from app.api.ingestion import router as ingestion_router
+from app.api.routing import router as routing_router
 from app.api.topics import router as topics_router
 
 app = FastAPI(title="CourseFoundry Pipeline")
@@ -22,3 +23,4 @@ app.include_router(topics_router)
 app.include_router(graph_router)
 app.include_router(clips_router)
 app.include_router(assessments_router)
+app.include_router(routing_router)
