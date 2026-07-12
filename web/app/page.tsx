@@ -15,6 +15,7 @@ import {
   graphEdgeModels,
   graphNodeModels,
 } from "./graphModel";
+import { acceptButtonDisabled, acceptButtonLabel } from "./reviewState";
 import { detectCoverageGaps } from "./topicCoverage";
 import { graphGenerationBlockedReason, reviewedTopicCount } from "./topicReview";
 
@@ -693,8 +694,12 @@ export default function HomePage() {
                     <p className="evidence">Why: {String(topic.ai_proposal.evidence)}</p>
                   ) : null}
                   <div className="actions">
-                    <button type="button" onClick={() => acceptTopic(topic.id)}>
-                      Accept AI suggestion
+                    <button
+                      disabled={acceptButtonDisabled(topic.review_status)}
+                      type="button"
+                      onClick={() => acceptTopic(topic.id)}
+                    >
+                      {acceptButtonLabel(topic.review_status)}
                     </button>
                     <button type="button" onClick={() => updateTopic(topic.id, draft)}>
                       Edit manually
@@ -898,8 +903,12 @@ export default function HomePage() {
                             </p>
                           ) : null}
                           <div className="actions">
-                            <button type="button" onClick={() => acceptConcept(concept.id)}>
-                              Accept AI suggestion
+                            <button
+                              disabled={acceptButtonDisabled(concept.review_status)}
+                              type="button"
+                              onClick={() => acceptConcept(concept.id)}
+                            >
+                              {acceptButtonLabel(concept.review_status)}
                             </button>
                             <button
                               type="button"
@@ -940,8 +949,12 @@ export default function HomePage() {
                           </p>
                         ) : null}
                         <div className="actions">
-                          <button type="button" onClick={() => acceptEdge(edge.id)}>
-                            Accept AI suggestion
+                          <button
+                            disabled={acceptButtonDisabled(edge.review_status)}
+                            type="button"
+                            onClick={() => acceptEdge(edge.id)}
+                          >
+                            {acceptButtonLabel(edge.review_status)}
                           </button>
                           <button type="button" onClick={() => dismissEdge(edge.id)}>
                             Dismiss

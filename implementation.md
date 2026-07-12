@@ -19,7 +19,7 @@
 | 0 — Scaffolding & architecture decisions | Complete | Yes | Yes | User confirmed Phase 0 human checklist passed on 2026-07-11. |
 | 1 — Video ingestion & transcription | Complete | Yes | Yes | User confirmed Phase 1 human checklist passed on 2026-07-11. |
 | 2 — Segmentation + editable outline | Complete | Yes | Yes | User confirmed Phase 2 human checklist; coverage-gap UX blocker fixed before completion. |
-| 3 — Concept graph + graph editor | Automated tests passing / awaiting human confirmation | Yes | — | Human testing found graph generation prerequisite was unclear when no topics were accepted/edited; fixed with visible UI warning and regression coverage. |
+| 3 — Concept graph + graph editor | Automated tests passing / awaiting human confirmation | Yes | — | Human testing found accepted/reviewed items did not provide clear button-state feedback; fixed with completed disabled button states and regression coverage. |
 | 4 — Clip extraction & tagging | Not started | — | — | |
 | 5 — Assessment generation + approval UI | Not started | — | — | |
 | 6 — Adaptive learning path engine | Not started | — | — | |
@@ -64,6 +64,7 @@ Status values to use: `Not started`, `In progress`, `Automated tests passing / a
 - 2026-07-11: Phase 2 human retry showed edit controls persist as designed, including accepted, edited, split, and dismissed states. Dismiss intentionally removes a topic from the active outline while preserving its database row; watch in later phases that downstream processing clearly excludes dismissed topics and does not treat active outline gaps as accidental data loss.
 - 2026-07-11: User identified silent dismiss-created active outline gaps as a Phase 2 UX blocker. Fixed by adding visible active-outline coverage warnings and regression coverage before marking Phase 2 Complete.
 - 2026-07-11: Human Phase 3 testing found `Generate Graph` appeared to do nothing when all topics were still proposed. Backend correctly blocked graph generation because Phase 3 must consume reviewed topics; fixed the UI to disable graph generation and show a visible reviewed-topic prerequisite warning until at least one topic is accepted or edited.
+- 2026-07-11: Human Phase 3 testing confirmed accept actions persist, but reviewed topics/concepts still looked actionable because the accept button remained visually unchanged. Fixed by showing completed disabled button states (`Accepted`, `Edited`, `Dismissed`) for reviewed topics, concepts, and edges.
 
 ---
 
@@ -134,6 +135,7 @@ Status values to use: `Not started`, `In progress`, `Automated tests passing / a
   - Provides merge duplicate concept controls and add-edge controls; edges can also be created from the graph canvas connection gesture.
 - Phase 3 graph editor UI can now load/generate a graph, visually inspect prerequisite edges, review concepts and edges, merge duplicate concepts, create new edges, and see backend graph warnings.
 - Phase 3 graph editor UI now visibly blocks graph generation until at least one topic is accepted or edited, with a reviewed-topic count and instructions to use Accept AI suggestion or Edit manually in the topic outline first.
+- Reviewed topics, concepts, and edges remain visible for traceability after Accept/Edit/Dismiss, but their accept buttons now change to disabled completed states (`Accepted`, `Edited`, or `Dismissed`) so instructors can see that the action persisted.
 
 ### Data model
 - Initial SQL migration exists at `/pipeline/migrations/001_initial_schema.sql`.
@@ -162,6 +164,16 @@ Status values to use: `Not started`, `In progress`, `Automated tests passing / a
 - Phase 3 backend tests added for DAG cycle rejection, graph proposal persistence, concept edit traceability, edge acceptance, concept dismissal with orphaned edge dismissal, duplicate concept merge, and graph API review flows. Frontend graph editor tests are not implemented yet.
 - Phase 3 frontend tests added for graph model transformation, including dismissed concepts/edges remaining visible but muted.
 - Added frontend regression coverage for graph generation prerequisite messaging when all topics remain proposed.
+- Added frontend regression coverage for reviewed-state accept button labels and disabled behavior across proposed/accepted/edited/dismissed states.
+- Verification passed after reviewed-state button feedback fix on 2026-07-11:
+  - `npm run lint`
+  - `npm run typecheck`
+  - `npm run test`
+  - `UV_CACHE_DIR=.uv-cache uv run ruff check .`
+  - `UV_CACHE_DIR=.uv-cache uv run mypy app`
+  - `UV_CACHE_DIR=.uv-cache uv run pytest`
+  - `docker compose ps` showed Postgres, pipeline, and web healthy.
+  - `npm run test:health` returned `web: ok` and `pipeline: ok`.
 - Verification passed after Phase 3 graph prerequisite UX fix on 2026-07-11:
   - `npm run lint`
   - `npm run typecheck`
