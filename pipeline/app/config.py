@@ -10,6 +10,7 @@ class Settings(BaseSettings):
     database_url: str = "postgresql://coursefoundry:coursefoundry@localhost:5432/coursefoundry"
     asr_provider: str = "openai"
     segmentation_provider: str = "openai"
+    graph_agent_provider: str = "openai"
     llm_model: str = "gpt-5.4"
     video_provider: str = "local"
     local_video_storage_path: str = "/data/video"

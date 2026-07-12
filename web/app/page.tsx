@@ -1,6 +1,20 @@
 "use client";
 
 import { FormEvent, useState } from "react";
+import {
+  Background,
+  Controls,
+  ReactFlow,
+  type Connection,
+  type Edge as FlowEdge,
+  type Node as FlowNode,
+} from "@xyflow/react";
+import {
+  type Concept,
+  type ConceptEdge,
+  graphEdgeModels,
+  graphNodeModels,
+} from "./graphModel";
 import { detectCoverageGaps } from "./topicCoverage";
 
 type Job = {
@@ -38,6 +52,13 @@ type Topic = {
   dismissed_at: string | null;
 };
 
+type GraphResponse = {
+  course_id: string;
+  concepts: Concept[];
+  edges: ConceptEdge[];
+  warnings: string[];
+};
+
 const pipelineBaseUrl =
   process.env.NEXT_PUBLIC_PIPELINE_BASE_URL ?? "http://localhost:8000";
 
@@ -47,6 +68,15 @@ export default function HomePage() {
   const [job, setJob] = useState<Job | null>(null);
   const [transcript, setTranscript] = useState<Transcript | null>(null);
   const [topics, setTopics] = useState<Topic[]>([]);
+  const [graph, setGraph] = useState<GraphResponse | null>(null);
+  const [conceptDrafts, setConceptDrafts] = useState<Record<string, ConceptDraft>>({});
+  const [mergeSourceId, setMergeSourceId] = useState("");
+  const [mergeTargetId, setMergeTargetId] = useState("");
+  const [newEdge, setNewEdge] = useState<EdgeDraft>({
+    from_concept_id: "",
+    to_concept_id: "",
+    rationale: "",
+  });
   const [topicDrafts, setTopicDrafts] = useState<Record<string, TopicDraft>>({});
   const [manualTopic, setManualTopic] = useState<TopicDraft>({
     title: "",
@@ -63,6 +93,24 @@ export default function HomePage() {
     transcript && topics.length > 0
       ? detectCoverageGaps(topics, sourceStartSeconds, sourceEndSeconds)
       : [];
+  const flowNodes: FlowNode[] = graph
+    ? graphNodeModels(graph.concepts).map((node) => ({
+        id: node.id,
+        position: { x: node.x, y: node.y },
+        data: { label: `${node.label}\n${node.status}` },
+        className: node.muted ? "graphNode muted" : "graphNode",
+      }))
+    : [];
+  const flowEdges: FlowEdge[] = graph
+    ? graphEdgeModels(graph.edges).map((edge) => ({
+        id: edge.id,
+        source: edge.source,
+        target: edge.target,
+        animated: !edge.muted,
+        className: edge.muted ? "graphEdge muted" : "graphEdge",
+        label: edge.status,
+      }))
+    : [];
 
   async function uploadFile(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -74,6 +122,7 @@ export default function HomePage() {
     setMessage(null);
     setTranscript(null);
     setTopics([]);
+    setGraph(null);
     const formData = new FormData();
     formData.append("file", selectedFile);
     await createJob(`${pipelineBaseUrl}/videos/upload`, {
@@ -88,6 +137,7 @@ export default function HomePage() {
     setMessage(null);
     setTranscript(null);
     setTopics([]);
+    setGraph(null);
     await createJob(`${pipelineBaseUrl}/videos/url`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -127,6 +177,7 @@ export default function HomePage() {
       if (transcriptResponse.ok) {
         setTranscript((await transcriptResponse.json()) as Transcript);
         await loadTopics(nextJob.video_id);
+        if (nextJob.course_id) await loadGraph(nextJob.course_id);
       }
     }
   }
@@ -300,6 +351,163 @@ export default function HomePage() {
       ...current,
       [topic.id]: topicToDraft(topic),
     }));
+  }
+
+  async function loadGraph(courseId: string) {
+    const response = await fetch(`${pipelineBaseUrl}/courses/${courseId}/graph`);
+    if (!response.ok) {
+      setMessage(`Graph refresh failed with ${response.status}.`);
+      return;
+    }
+    setGraphState((await response.json()) as GraphResponse);
+  }
+
+  async function generateGraph() {
+    if (!job?.course_id) return;
+    setMessage(null);
+    const response = await fetch(`${pipelineBaseUrl}/courses/${job.course_id}/graph/generate`, {
+      method: "POST",
+    });
+    if (!response.ok) {
+      const body = await response.json().catch(() => null);
+      setMessage(body?.detail ?? `Graph generation failed with ${response.status}.`);
+      return;
+    }
+    setGraphState((await response.json()) as GraphResponse);
+  }
+
+  async function graphRequest(endpoint: string, init: RequestInit) {
+    setMessage(null);
+    const response = await fetch(endpoint, init);
+    if (!response.ok) {
+      const body = await response.json().catch(() => null);
+      setMessage(body?.detail ?? `Graph request failed with ${response.status}.`);
+      return null;
+    }
+    return response.json();
+  }
+
+  async function updateConcept(conceptId: string, draft: ConceptDraft) {
+    const concept = (await graphRequest(`${pipelineBaseUrl}/courses/graph/concepts/${conceptId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(draft),
+    })) as Concept | null;
+    if (concept) upsertConcept(concept);
+  }
+
+  async function acceptConcept(conceptId: string) {
+    const concept = (await graphRequest(
+      `${pipelineBaseUrl}/courses/graph/concepts/${conceptId}/accept`,
+      { method: "POST" },
+    )) as Concept | null;
+    if (concept) upsertConcept(concept);
+  }
+
+  async function dismissConcept(conceptId: string) {
+    const concept = (await graphRequest(
+      `${pipelineBaseUrl}/courses/graph/concepts/${conceptId}/dismiss`,
+      { method: "POST" },
+    )) as Concept | null;
+    if (concept && job?.course_id) await loadGraph(job.course_id);
+  }
+
+  async function mergeConcepts(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!mergeSourceId || !mergeTargetId || !job?.course_id) return;
+    const concept = (await graphRequest(`${pipelineBaseUrl}/courses/graph/concepts/merge`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        source_concept_id: mergeSourceId,
+        target_concept_id: mergeTargetId,
+      }),
+    })) as Concept | null;
+    if (concept) await loadGraph(job.course_id);
+  }
+
+  async function addGraphEdge(edge: EdgeDraft) {
+    if (!job?.course_id || !edge.from_concept_id || !edge.to_concept_id) return;
+    const created = (await graphRequest(`${pipelineBaseUrl}/courses/${job.course_id}/graph/edges`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(edge),
+    })) as ConceptEdge | null;
+    if (created) upsertEdge(created);
+  }
+
+  async function acceptEdge(edgeId: string) {
+    const edge = (await graphRequest(`${pipelineBaseUrl}/courses/graph/edges/${edgeId}/accept`, {
+      method: "POST",
+    })) as ConceptEdge | null;
+    if (edge) upsertEdge(edge);
+  }
+
+  async function dismissEdge(edgeId: string) {
+    const edge = (await graphRequest(`${pipelineBaseUrl}/courses/graph/edges/${edgeId}/dismiss`, {
+      method: "POST",
+    })) as ConceptEdge | null;
+    if (edge) upsertEdge(edge);
+  }
+
+  function setGraphState(nextGraph: GraphResponse) {
+    setGraph(nextGraph);
+    setConceptDrafts(
+      Object.fromEntries(
+        nextGraph.concepts.map((concept) => [
+          concept.id,
+          {
+            name: concept.name,
+            description: concept.description ?? "",
+          },
+        ]),
+      ),
+    );
+    setMergeSourceId(nextGraph.concepts[0]?.id ?? "");
+    setMergeTargetId(nextGraph.concepts[1]?.id ?? "");
+    setNewEdge((current) => ({
+      ...current,
+      from_concept_id: nextGraph.concepts[0]?.id ?? "",
+      to_concept_id: nextGraph.concepts[1]?.id ?? "",
+    }));
+  }
+
+  function upsertConcept(concept: Concept) {
+    setGraph((current) =>
+      current
+        ? {
+            ...current,
+            concepts: current.concepts.map((item) => (item.id === concept.id ? concept : item)),
+          }
+        : current,
+    );
+    setConceptDrafts((current) => ({
+      ...current,
+      [concept.id]: { name: concept.name, description: concept.description ?? "" },
+    }));
+  }
+
+  function upsertEdge(edge: ConceptEdge) {
+    setGraph((current) =>
+      current
+        ? {
+            ...current,
+            edges: [
+              ...current.edges.filter((item) => item.id !== edge.id),
+              edge,
+            ],
+          }
+        : current,
+    );
+  }
+
+  async function handleConnect(connection: Connection) {
+    if (!connection.source || !connection.target) return;
+    await addGraphEdge({
+      from_concept_id: connection.source,
+      to_concept_id: connection.target,
+      rationale: "Instructor-created edge from graph canvas.",
+    });
   }
 
   return (
@@ -586,6 +794,231 @@ export default function HomePage() {
           </form>
         </section>
       ) : null}
+
+      {job?.course_id ? (
+        <section className="panel">
+          <div className="jobHeader">
+            <h2>Concept Graph</h2>
+            <div className="actions">
+              <button type="button" onClick={() => loadGraph(job.course_id!)}>
+                Refresh
+              </button>
+              <button type="button" onClick={generateGraph}>
+                Generate Graph
+              </button>
+            </div>
+          </div>
+
+          {graph?.warnings.length ? (
+            <div className="coverageWarning" role="alert">
+              <strong>Graph review warnings</strong>
+              <ul>
+                {graph.warnings.map((warning) => (
+                  <li key={warning}>{warning}</li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+
+          {graph ? (
+            <div className="graphEditor">
+              <div className="graphCanvas">
+                <ReactFlow
+                  nodes={flowNodes}
+                  edges={flowEdges}
+                  fitView
+                  onConnect={handleConnect}
+                >
+                  <Background />
+                  <Controls />
+                </ReactFlow>
+              </div>
+
+              <div className="graphPanels">
+                <section>
+                  <h3>Concepts</h3>
+                  <div className="graphList">
+                    {graph.concepts.map((concept) => {
+                      const draft = conceptDrafts[concept.id] ?? {
+                        name: concept.name,
+                        description: concept.description ?? "",
+                      };
+                      return (
+                        <article
+                          className={
+                            concept.review_status === "dismissed"
+                              ? "graphReviewItem muted"
+                              : "graphReviewItem"
+                          }
+                          key={concept.id}
+                        >
+                          <strong>{concept.review_status}</strong>
+                          <input
+                            aria-label={`Concept name ${concept.name}`}
+                            value={draft.name}
+                            onChange={(event) =>
+                              setConceptDrafts((current) => ({
+                                ...current,
+                                [concept.id]: { ...draft, name: event.target.value },
+                              }))
+                            }
+                          />
+                          <textarea
+                            aria-label={`Concept description ${concept.name}`}
+                            value={draft.description}
+                            onChange={(event) =>
+                              setConceptDrafts((current) => ({
+                                ...current,
+                                [concept.id]: {
+                                  ...draft,
+                                  description: event.target.value,
+                                },
+                              }))
+                            }
+                          />
+                          {concept.ai_proposal?.evidence ? (
+                            <p className="evidence">
+                              Why: {String(concept.ai_proposal.evidence)}
+                            </p>
+                          ) : null}
+                          <div className="actions">
+                            <button type="button" onClick={() => acceptConcept(concept.id)}>
+                              Accept AI suggestion
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => updateConcept(concept.id, draft)}
+                            >
+                              Edit manually
+                            </button>
+                            <button type="button" onClick={() => dismissConcept(concept.id)}>
+                              Dismiss
+                            </button>
+                          </div>
+                        </article>
+                      );
+                    })}
+                  </div>
+                </section>
+
+                <section>
+                  <h3>Edges</h3>
+                  <div className="graphList">
+                    {graph.edges.map((edge) => (
+                      <article
+                        className={
+                          edge.review_status === "dismissed"
+                            ? "graphReviewItem muted"
+                            : "graphReviewItem"
+                        }
+                        key={edge.id}
+                      >
+                        <strong>{edge.review_status}</strong>
+                        <p>
+                          {conceptName(graph, edge.from_concept_id)} &rarr;{" "}
+                          {conceptName(graph, edge.to_concept_id)}
+                        </p>
+                        {edge.ai_proposal?.evidence ? (
+                          <p className="evidence">
+                            Why: {String(edge.ai_proposal.evidence)}
+                          </p>
+                        ) : null}
+                        <div className="actions">
+                          <button type="button" onClick={() => acceptEdge(edge.id)}>
+                            Accept AI suggestion
+                          </button>
+                          <button type="button" onClick={() => dismissEdge(edge.id)}>
+                            Dismiss
+                          </button>
+                        </div>
+                      </article>
+                    ))}
+                  </div>
+                </section>
+
+                <form className="manualTopic" onSubmit={mergeConcepts}>
+                  <h3>Merge Concepts</h3>
+                  <select
+                    value={mergeSourceId}
+                    onChange={(event) => setMergeSourceId(event.target.value)}
+                  >
+                    {graph.concepts.map((concept) => (
+                      <option key={concept.id} value={concept.id}>
+                        {concept.name}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    value={mergeTargetId}
+                    onChange={(event) => setMergeTargetId(event.target.value)}
+                  >
+                    {graph.concepts.map((concept) => (
+                      <option key={concept.id} value={concept.id}>
+                        {concept.name}
+                      </option>
+                    ))}
+                  </select>
+                  <button disabled={!mergeSourceId || !mergeTargetId} type="submit">
+                    Merge duplicate
+                  </button>
+                </form>
+
+                <form
+                  className="manualTopic"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    addGraphEdge(newEdge);
+                  }}
+                >
+                  <h3>Add Edge</h3>
+                  <select
+                    value={newEdge.from_concept_id}
+                    onChange={(event) =>
+                      setNewEdge((current) => ({
+                        ...current,
+                        from_concept_id: event.target.value,
+                      }))
+                    }
+                  >
+                    {graph.concepts.map((concept) => (
+                      <option key={concept.id} value={concept.id}>
+                        {concept.name}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    value={newEdge.to_concept_id}
+                    onChange={(event) =>
+                      setNewEdge((current) => ({
+                        ...current,
+                        to_concept_id: event.target.value,
+                      }))
+                    }
+                  >
+                    {graph.concepts.map((concept) => (
+                      <option key={concept.id} value={concept.id}>
+                        {concept.name}
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    aria-label="Edge rationale"
+                    placeholder="Rationale"
+                    value={newEdge.rationale}
+                    onChange={(event) =>
+                      setNewEdge((current) => ({
+                        ...current,
+                        rationale: event.target.value,
+                      }))
+                    }
+                  />
+                  <button type="submit">Add edge</button>
+                </form>
+              </div>
+            </div>
+          ) : null}
+        </section>
+      ) : null}
     </main>
   );
 }
@@ -595,6 +1028,17 @@ type TopicDraft = {
   summary: string;
   start_seconds: number;
   end_seconds: number;
+};
+
+type ConceptDraft = {
+  name: string;
+  description: string;
+};
+
+type EdgeDraft = {
+  from_concept_id: string;
+  to_concept_id: string;
+  rationale: string;
 };
 
 function topicToDraft(topic: Topic): TopicDraft {
@@ -627,4 +1071,8 @@ function transcriptStartSeconds(transcript: Transcript) {
 
 function transcriptEndSeconds(transcript: Transcript) {
   return transcript.words.at(-1)?.end_seconds ?? 0;
+}
+
+function conceptName(graph: GraphResponse, conceptId: string) {
+  return graph.concepts.find((concept) => concept.id === conceptId)?.name ?? "Unknown concept";
 }
