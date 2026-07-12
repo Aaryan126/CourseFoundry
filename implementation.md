@@ -6,9 +6,9 @@
 
 ## Current Phase
 
-**Active phase:** Phase 3 — Concept & Prerequisite Graph + Graph Editor
-**Status:** Automated tests passing / awaiting human confirmation
-**Last updated:** 2026-07-11
+**Active phase:** Phase 4 — Clip Extraction & Tagging
+**Status:** In progress
+**Last updated:** 2026-07-12
 
 ---
 
@@ -19,8 +19,8 @@
 | 0 — Scaffolding & architecture decisions | Complete | Yes | Yes | User confirmed Phase 0 human checklist passed on 2026-07-11. |
 | 1 — Video ingestion & transcription | Complete | Yes | Yes | User confirmed Phase 1 human checklist passed on 2026-07-11. |
 | 2 — Segmentation + editable outline | Complete | Yes | Yes | User confirmed Phase 2 human checklist; coverage-gap UX blocker fixed before completion. |
-| 3 — Concept graph + graph editor | Automated tests passing / awaiting human confirmation | Yes | — | Human testing found accepted/reviewed items did not provide clear button-state feedback; fixed with completed disabled button states and regression coverage. |
-| 4 — Clip extraction & tagging | Not started | — | — | |
+| 3 — Concept graph + graph editor | Complete | Yes | Yes | User confirmed Phase 3 human checklist passed on 2026-07-12; graph structure held up reasonably well, edit interactions were usable, and full graph view stayed usable in current test scale. |
+| 4 — Clip extraction & tagging | In progress | No | — | Phase started after Phase 3 completion; implementing clean-boundary clip extraction, concept tagging, spot-check flagging, and re-cut flow. |
 | 5 — Assessment generation + approval UI | Not started | — | — | |
 | 6 — Adaptive learning path engine | Not started | — | — | |
 | 7 — Learner experience (player) | Not started | — | — | |
@@ -65,6 +65,8 @@ Status values to use: `Not started`, `In progress`, `Automated tests passing / a
 - 2026-07-11: User identified silent dismiss-created active outline gaps as a Phase 2 UX blocker. Fixed by adding visible active-outline coverage warnings and regression coverage before marking Phase 2 Complete.
 - 2026-07-11: Human Phase 3 testing found `Generate Graph` appeared to do nothing when all topics were still proposed. Backend correctly blocked graph generation because Phase 3 must consume reviewed topics; fixed the UI to disable graph generation and show a visible reviewed-topic prerequisite warning until at least one topic is accepted or edited.
 - 2026-07-11: Human Phase 3 testing confirmed accept actions persist, but reviewed topics/concepts still looked actionable because the accept button remained visually unchanged. Fixed by showing completed disabled button states (`Accepted`, `Edited`, `Dismissed`) for reviewed topics, concepts, and edges.
+- 2026-07-12: Phase 3 human test found the generated prerequisite structure reasonably matched the real lecture and edit interactions were usable. No specific blocking wrong/missing edges were reported; continue logging concrete edge-quality misses as more lecture types are tested.
+- 2026-07-12: Phase 3 full-graph view stayed usable at the current tested scale, but the `prd.md` Section 12 focus-view risk remains open for larger courses with dense graphs.
 
 ---
 
