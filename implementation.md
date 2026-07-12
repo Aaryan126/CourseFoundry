@@ -6,8 +6,8 @@
 
 ## Current Phase
 
-**Active phase:** Phase 9 — Feedback Loop Hardening & Traceability
-**Status:** Automated tests passing / awaiting human confirmation
+**Active phase:** Paused before Phase 10 — Polish, Performance, Accessibility Hardening
+**Status:** Phase 10 not started
 **Last updated:** 2026-07-12
 
 ---
@@ -25,8 +25,8 @@
 | 6 — Adaptive learning path engine | Complete | Yes | Yes | User confirmed Phase 6 human checklist passed on 2026-07-12; learner role-play routing felt sensible/transparent and confidence-threshold policy changes visibly affected routing behavior. |
 | 7 — Learner experience (player) | Complete | Yes | Yes | User confirmed Phase 7 human checklist passed on 2026-07-12; desktop and mobile learner run-through had no confusing/slow/opaque moments worth flagging, and remediation felt like targeted support rather than punishment. |
 | 8 — Instructor dashboard | Complete | Yes | Yes | User confirmed Phase 8 human checklist passed on 2026-07-12; dashboard signals were actionable, correction loop worked end to end, and manual per-learner override worked. |
-| 9 — Feedback loop hardening & traceability | Automated tests passing / awaiting human confirmation | Yes | — | Audit logs, proposal rationale visibility, dashboard action scope traceability, and going-forward regression coverage are built; awaiting user human checklist confirmation. |
-| 10 — Polish, performance, accessibility | Not started | — | — | |
+| 9 — Feedback loop hardening & traceability | Complete | Yes | Yes | User confirmed Phase 9 human checklist passed on 2026-07-12; AI rationale is traceable in the UI and dashboard action scope is clear at a glance. |
+| 10 — Polish, performance, accessibility | Not started | — | — | Remaining work; intentionally not started because project is paused after Phase 9. |
 
 Status values to use: `Not started`, `In progress`, `Automated tests passing / awaiting human confirmation`, `Complete`.
 
